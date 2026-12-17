@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import type { Device, Scene, SceneResult, ValueEntry } from "./types";
+import type { Device, Me, Scene, SceneResult, ValueEntry } from "./types";
 
 export interface HubState {
   conn: "connecting" | "open" | "closed";
@@ -7,6 +7,7 @@ export interface HubState {
   order: string[];
   scenes: Scene[];
   sim: boolean;
+  me?: Me;
   lastResult?: SceneResult;
   /** "device/fn" of scene parts that were not applied, until the control gets a new value. */
   failed: Record<string, string>;
@@ -24,7 +25,7 @@ function reduce(s: HubState, a: Action): HubState {
   switch (m.type) {
     case "snapshot":
       return {
-        ...s, conn: "open", scenes: m.scenes, sim: !!m.sim, failed: {},
+        ...s, conn: "open", scenes: m.scenes, sim: !!m.sim, me: m.me as Me, failed: {},
         devices: Object.fromEntries((m.devices as Device[]).map((d) => [d.id, d])),
         order: (m.devices as Device[]).map((d) => d.id),
       };
@@ -56,7 +57,7 @@ function reduce(s: HubState, a: Action): HubState {
 }
 
 /** Connects to the server, reconnects after a drop, and never replays commands. */
-export function useHub() {
+export function useHub(onAuthLost: () => void) {
   const [state, dispatch] = useReducer(reduce, initial);
   const ws = useRef<WebSocket | null>(null);
 
@@ -70,12 +71,17 @@ export function useHub() {
       sock.onmessage = (e) => dispatch({ type: "msg", msg: JSON.parse(e.data) });
       sock.onclose = () => {
         dispatch({ type: "conn", conn: "closed" });
-        if (!closed) timer = window.setTimeout(connect, 1500);
+        if (closed) return;
+        // A closed socket may mean the session ended: go back to the login instead of retrying forever.
+        void fetch("/api/me").then((r) => {
+          if (r.status === 401) onAuthLost();
+          else timer = window.setTimeout(connect, 1500);
+        }, () => { timer = window.setTimeout(connect, 1500); });
       };
     };
     connect();
     return () => { closed = true; window.clearTimeout(timer); ws.current?.close(); };
-  }, []);
+  }, [onAuthLost]);
 
   const send = useCallback((m: unknown) => {
     // Offline commands are dropped, not queued: nothing is repeated later without being asked.

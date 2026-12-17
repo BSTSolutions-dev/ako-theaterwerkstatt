@@ -83,3 +83,10 @@ h1, h2, h3, p { margin: 0; }
   .scene-status { min-height: 48px; }
   .fader--vertical .fader-track { height: 200px; }
 }
+
+.user { color: var(--text-muted); }
+.login { max-width: 360px; margin: var(--s8) auto; padding: var(--s6); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); display: flex; flex-direction: column; gap: var(--s4); }
+.login h1 { font-size: 24px; }
+.login label { display: flex; flex-direction: column; gap: var(--s1); font-size: 14px; color: var(--text-muted); }
+.login input { min-height: var(--hit); font: inherit; font-size: 16px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r1); padding: 0 var(--s3); }
+.login .error { min-height: 22px; font-size: 14px; }

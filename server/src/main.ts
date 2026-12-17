@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { randomBytes } from "node:crypto";
+import { AccountStore } from "./accounts.js";
 import { Hub } from "./hub.js";
 import { simDimmerPlugin, simMixerPlugin } from "./plugins-sim.js";
 import { Store } from "./profiles.js";
@@ -15,12 +17,21 @@ registry.register(simMixerPlugin);
 registry.register(simDimmerPlugin);
 
 const store = new Store(dataDir);
+const accounts = new AccountStore(resolve(dataDir, "accounts.json"));
+if (accounts.list().length === 0) {
+  // First start: one admin account with a random password, printed once and never stored in clear.
+  const password = randomBytes(9).toString("base64url");
+  await accounts.create("admin", password, ["live", "scene.run", "scene.edit", "config"]);
+  console.log(`Erster Start: Konto "admin", Passwort: ${password}\nBitte notieren; weitere Konten: npm run account -w server`);
+}
+
 const hub = new Hub(registry, store.profiles(), store.scenes());
 await hub.start();
 
 const staticDir = resolve(import.meta.dirname, "../../web/dist");
 const app = createApp({
   hub,
+  accounts,
   staticDir: existsSync(staticDir) ? staticDir : undefined,
   simControls: process.env.SIM_CONTROLS !== "0", // prototype runs simulated devices only
 });

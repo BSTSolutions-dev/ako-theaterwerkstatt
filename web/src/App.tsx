@@ -4,7 +4,7 @@ import { ControlButton } from "./components/ControlButton";
 import { Fader } from "./components/Fader";
 import { SceneButton } from "./components/SceneButton";
 import { StatusIndicator } from "./components/StatusIndicator";
-import type { Device, Scene } from "./types";
+import type { Device, Me, Scene } from "./types";
 import { useHub, type HubState } from "./useHub";
 
 const DOMAIN_LABEL = { light: "Licht", audio: "Ton" } as const;
@@ -29,8 +29,10 @@ function sceneStatus(scene: Scene, s: HubState): { text: string; tone: "ok" | "w
   return { text: `Teilweise angewendet: ${bad.join(", ")}`, tone: "warn", active: false };
 }
 
-export function App() {
-  const { state, set, runScene, dismissError } = useHub();
+export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void; onAuthLost: () => void }) {
+  const { state, set, runScene, dismissError } = useHub(onAuthLost);
+  const canLive = me.rights.includes("live");
+  const canRunScene = me.rights.includes("scene.run");
   const devices = state.order.map((id) => state.devices[id]!).filter(Boolean);
   const offline = devices.filter((d) => d.status !== "online");
   const lastScene = state.scenes.find((s) => s.id === state.lastResult?.sceneId);
@@ -46,6 +48,8 @@ export function App() {
         </TabList>
         <div className="bar-status">
           {state.sim && <span className="sim-tag">Simulation</span>}
+          <span className="user">{me.username}</span>
+          <ControlButton onPress={onLogout}>Abmelden</ControlButton>
           {state.conn !== "open"
             ? <StatusIndicator tone="error">{state.conn === "connecting" ? "Verbinde …" : "Verbindung verloren"}</StatusIndicator>
             : offline.length > 0
@@ -57,7 +61,7 @@ export function App() {
       <section className="scenes" aria-label="Szenen">
         <div className="scene-row">
           {state.scenes.map((sc) => (
-            <SceneButton key={sc.id} name={sc.name} active={sceneStatus(sc, state)?.active ?? false} onPress={() => runScene(sc.id)} />
+            <SceneButton key={sc.id} name={sc.name} active={sceneStatus(sc, state)?.active ?? false} disabled={!canRunScene} onPress={() => runScene(sc.id)} />
           ))}
         </div>
         {/* fixed height: the result line never shifts the controls below */}
@@ -70,8 +74,8 @@ export function App() {
       </section>
 
       <main className="main">
-        <TabPanel id="light" className="panel"><LightPanel devices={devices.filter((d) => d.domain === "light")} state={state} set={set} /></TabPanel>
-        <TabPanel id="audio" className="panel"><AudioPanel devices={devices.filter((d) => d.domain === "audio")} state={state} set={set} /></TabPanel>
+        <TabPanel id="light" className="panel"><LightPanel devices={devices.filter((d) => d.domain === "light")} state={state} set={set} canLive={canLive} /></TabPanel>
+        <TabPanel id="audio" className="panel"><AudioPanel devices={devices.filter((d) => d.domain === "audio")} state={state} set={set} canLive={canLive} /></TabPanel>
       </main>
 
       {state.sim && (
@@ -91,9 +95,9 @@ export function App() {
   );
 }
 
-type PanelProps = { devices: Device[]; state: HubState; set: (d: string, f: string, v: number) => void };
+type PanelProps = { devices: Device[]; state: HubState; set: (d: string, f: string, v: number) => void; canLive: boolean };
 
-function LightPanel({ devices, state, set }: PanelProps) {
+function LightPanel({ devices, state, set, canLive }: PanelProps) {
   const zones = devices.flatMap((d) => d.functions.filter((f) => f.kind === "level").map((f) => ({ d, f })));
   if (zones.length === 0) return <p className="empty">Keine Lichtzonen eingerichtet.</p>;
   return (
@@ -101,13 +105,15 @@ function LightPanel({ devices, state, set }: PanelProps) {
       {zones.map(({ d, f }) => {
         const entry = d.values[f.id];
         const offline = d.status !== "online";
+        const locked = !canLive;
         const fail = state.failed[`${d.id}/${f.id}`];
         return (
           <section key={`${d.id}/${f.id}`} className="zone" aria-label={`Zone ${d.name}`}>
             <h3 className="zone-name">{d.name}</h3>
-            <Fader label={`${d.name} Helligkeit`} orientation="horizontal" value={entry?.value} disabled={offline} onCommit={(v) => set(d.id, f.id, v)} />
+            <Fader label={`${d.name} Helligkeit`} orientation="horizontal" value={entry?.value} disabled={offline || locked} onCommit={(v) => set(d.id, f.id, v)} />
             <div className="strip-note">
               {offline ? <StatusIndicator tone="warn">Veraltet</StatusIndicator>
+                : locked ? <StatusIndicator tone="muted">Keine Berechtigung</StatusIndicator>
                 : fail ? <StatusIndicator tone="error">Nicht angewendet</StatusIndicator>
                 : !entry ? <StatusIndicator tone="muted">Noch nicht gesendet</StatusIndicator>
                 : entry.source === "sent" ? <StatusIndicator tone="muted">Gesendet, ohne Rückmeldung</StatusIndicator> : null}
@@ -119,7 +125,7 @@ function LightPanel({ devices, state, set }: PanelProps) {
   );
 }
 
-function AudioPanel({ devices, state, set }: PanelProps) {
+function AudioPanel({ devices, state, set, canLive }: PanelProps) {
   const strips = devices.flatMap((d) => {
     const groups = new Map<string, Device["functions"]>();
     for (const f of d.functions) groups.set(f.group ?? f.label, [...(groups.get(f.group ?? f.label) ?? []), f]);
@@ -132,7 +138,7 @@ function AudioPanel({ devices, state, set }: PanelProps) {
   return (
     <div className="strips">
       {strips.map(({ d, name, fader, mute }) => (
-        <ChannelStrip key={`${d.id}/${name}`} device={d} name={name} fader={fader} mute={mute} failed={state.failed} set={set} />
+        <ChannelStrip key={`${d.id}/${name}`} device={d} name={name} fader={fader} mute={mute} failed={state.failed} set={set} canLive={canLive} />
       ))}
     </div>
   );
