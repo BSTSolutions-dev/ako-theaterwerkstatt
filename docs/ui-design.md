@@ -1,0 +1,31 @@
+# UI-System: Theaterwerkstatt
+
+## Basis
+
+**React + TypeScript, React Aria Components für Interaktion, eigene CSS-Variablen und Komponenten für das Aussehen.** Native HTML-Elemente zuerst, wo sie ausreichen. Für Tabs, Dialoge und vertikale Fader die geprüften Interaktionsmuster von React Aria nutzen, nicht Tastatur- und Pointer-Handling neu erfinden. React Aria gibt uns Verhalten, kein sichtbares Dashboard-Theme. Kein Material-/Bootstrap-/shadcn-Preset und kein zweites Set von UI-Primitives installieren.
+
+Referenzen: [React Aria Slider](https://react-aria.adobe.com/Slider), [Tabs](https://react-aria.adobe.com/Tabs), [Styling](https://react-aria.adobe.com/styling), [WCAG 2.2](https://www.w3.org/TR/WCAG22/).
+
+## Das sieht aus wie ein Bedienpult
+
+- **Eine Leiste, eine Arbeitsfläche.** Oben links „Theaterwerkstatt“, daneben **Licht** und **Ton**, rechts ein kurzer Verbindungsstatus. Szenen sind direkt erreichbar, z. B. „Sprechveranstaltung“. Einstellungen getrennt öffnen; keine App-Sidebar im Bedienmodus. Kein Willkommens- oder Statistikbereich.
+- **Ton:** Gleich breite Kanalzüge mit dauerhaft lesbarem Kanalnamen, Fader, numerischem Wert und klar beschriftetem „Stumm“-Schalter mit sichtbarem Zustand. Pegelmeter erst anzeigen, wenn echte Pegeldaten da sind. Mehrere Kanäle können in ihrem eigenen Bereich seitlich scrollen; ein Ziehen am Fader darf nicht die Kanäle verschieben. Nicht die ganze Seite horizontal scrollen.
+- **Licht:** Nach Zonen statt nach IPs, Universen oder DMX-Adressen gliedern. Pro Zone Name, Regler, Prozentwert und direkte Eingabe. So viele Zonen zeigen, wie sinnvoll bedienbar sind; keine wiederholten Karten nur zur Dekoration.
+- **Szenen:** In der Bedienansicht ein Tipp zum Auslösen, ohne Menü oder Bestätigungsdialog. Bearbeitung und Speichern sichtbar getrennt. Ergebnis am Auslöser bzw. in einer stabilen Statuszeile anzeigen: „Angewendet“, „Teilweise angewendet: Ton offline“ oder „Nicht angewendet“. Eine Szene nur als aktuell markieren, solange die zugehörigen bekannten Werte noch passen; andernfalls „Manuell geändert“. Keine DMX-Bestätigung erfinden.
+- **Visuelle Hierarchie:** Dunkles, mattes Pult als Startdesign. Eine Akzentfarbe (gedämpftes Blau) für Auswahl/Fokus, Rot und Amber nur für klar definierte Warnungen oder Zustände. Farbzustände zusätzlich mit Text oder Icon kennzeichnen. Ruhige Flächen, Trennlinien, kleine Radien; keine Verläufe, Glasflächen, Neonränder, Schattenstapel, Pillen überall oder Animationen als Dekoration. Keine Karte in einer Karte. Kein Hero, keine Stockillustrationen, keine Emojis als Funktionssymbole.
+- **Tokens statt Einzelwerte:** Semantische Farben für Hintergrund, Oberfläche, Text, gedämpften Text, Kontur, Fokus und Status. Abstände: 4/8/12/16/24/32 px. Radien: 4/8 px. Startwerte: 16 px Bedienbeschriftung, 14 px Nebeninformation, 20–24 px Titel. Eine Systemschrift, tabellarische Ziffern für Werte, höchstens ein konsistenter Satz an Icons. Keine externen Fonts oder CDN-Abhängigkeiten für die lokale Oberfläche. Keine separaten Farben für jedes Plugin.
+- **Sprache:** Kurze deutsche Labels, Handlung und Objekt zuerst. „Licht“, „Ton“, „Stumm“, „Verbindung verloren“. Einheiten immer sichtbar (z. B. %; dB nur wenn das Modell dB liefert). Keine Fachbegriffe im Alltagsmodus, keine erfundenen Messwerte oder Platzhalterdaten ohne Kennzeichnung.
+
+## Touch, Tastatur und ehrlicher Live-Zustand
+
+- Zielgerät ist das Tablet im Querformat; Hochformat und schmale Browser bleiben bedienbar. Wichtige Tasten und Fader-Griffe bekommen mindestens **44 × 44 CSS-Pixel** Trefferfläche als Projektziel. Ziele auseinanderhalten; Tastaturfokus bleibt sichtbar und wird nicht von der Leiste verdeckt. Normaler Text mindestens 4,5:1, relevante Nichttext-Indikatoren mindestens 3:1. Hover erklärt nichts, was Touch-Nutzer sonst nicht erfahren.
+- Jeder Fader hat eine Alternative ohne Ziehen, etwa eine antippbare Werteingabe. Werte ändern sich beim Ziehen im eigenen Browser direkt; Netzwerkupdates begrenzen und den letzten Wert beim Loslassen übertragen. Fremde Updates dürfen den gerade gehaltenen Griff nicht wegziehen. Nach Loslassen gilt wieder der Serverzustand; bei Konflikt den tatsächlichen Wert anzeigen. Tastatur, Maus und Touch testen.
+- Zustand und Status nicht vermischen: letzten bekannten Wert bei Ausfall sichtbar als veraltet markieren. Offline-Steuerung nicht als erfolgreich anzeigen und keine Befehle später ungefragt wiederholen. Partielle Szenenfehler bleiben am Bedienelement sichtbar, nicht nur in einem Toast. Pending, offline, deaktiviert, keine Rechte, keine Kanäle und Demo sind eigene Zustände. Lade- oder Fehlerzustände dürfen die Position von Reglern nicht verschieben.
+- Eigene CSS-Variablen und eine gemeinsame Komponentenbasis für `ControlButton`, `Fader`, `ChannelStrip`, `SceneButton` und `StatusIndicator`. Fachliche Oberflächen für Licht und Ton dürfen sich unterscheiden; dieselbe Interaktion darf aber nicht in zwei widersprüchlichen Varianten existieren. Nicht für jede Seite neue Abstände oder Buttonstile erfinden. Animationen nur als Zustandsfeedback und mit reduziertem Bewegungsmodus.
+
+## Abnahme vor dem ersten größeren UI-PR
+
+1. **Zuerst ein exemplarischer Screen:** Ton mit einem Kanal, Szenenleiste und einem sichtbaren Verbindungszustand. Dann Licht mit demselben System. Kein komplettes Dashboard vor Prüfung dieses Ausschnitts.
+2. **Screenshots aus dem tatsächlich laufenden Prototyp** bei 1280 × 800 und 1024 × 768 (Tablet) sowie 390 × 844 (schmal). Mindestens Ton, Licht und ein Teilausfall. Kein Text abgeschnitten, keine ungewollte horizontale Seitenbewegung, kein springendes Layout. Bildvergleiche bei Bedarf lokal mit Playwright; keine zusätzlichen GitHub-CI-Läufe.
+3. **Bedienprobe:** Eine Person, die das Projekt nicht kennt, ruft „Sprechveranstaltung“ auf, stellt den Ton stumm und korrigiert eine Lichtzone ohne Erklärung. Zusätzlich auf einem echten Tablet prüfen: Kanalbereich wischen, Fader ziehen, Wert ohne Ziehen setzen. Wenn echte Hardware noch fehlt, Simulation deutlich kennzeichnen; Hardwareabnahme separat.
+4. **Review-Regel:** Jedes UI-PR nennt betroffene Zustände und zeigt Vorher/Nachher bei visuellen Änderungen. Keine Abnahme nur anhand der Komponentenliste, einer Desktop-Vorschau oder eines hübschen Screenshots ohne Interaktion.
