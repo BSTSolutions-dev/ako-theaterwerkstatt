@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { artnetPlugin } from "./plugin-artnet.js";
 import { Hub } from "./hub.js";
 import { simDimmerPlugin, simMixerPlugin } from "./plugins-sim.js";
 import { Store } from "./profiles.js";
@@ -13,6 +14,7 @@ const dataDir = resolve(process.env.DATA_DIR ?? "data");
 const registry = new PluginRegistry();
 registry.register(simMixerPlugin);
 registry.register(simDimmerPlugin);
+registry.register(artnetPlugin);
 
 const store = new Store(dataDir);
 const hub = new Hub(registry, store.profiles(), store.scenes());
