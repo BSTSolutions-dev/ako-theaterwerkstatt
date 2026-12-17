@@ -27,6 +27,7 @@ if (accounts.list().length === 0) {
 
 const hub = new Hub(registry, store.profiles(), store.scenes());
 await hub.start();
+hub.subscribe((e) => { if (e.type === "scenes") store.saveScenes(hub.allScenes()); });
 
 const staticDir = resolve(import.meta.dirname, "../../web/dist");
 const app = createApp({

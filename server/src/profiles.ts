@@ -12,6 +12,8 @@ export interface Scene {
   id: string;
   name: string;
   actions: SceneAction[];
+  /** Account id of the owner of a personal scene. Absent: shared scene, visible to everyone who may run scenes. */
+  owner?: string;
 }
 
 /** Simulated demo setup used only when no profiles file exists yet. */
@@ -58,6 +60,9 @@ export class Store {
   }
   scenes(): Scene[] {
     return load(`${this.dir}/scenes.json`, DEFAULT_SCENES);
+  }
+  saveScenes(s: Scene[]): void {
+    save(`${this.dir}/scenes.json`, s);
   }
 }
 
