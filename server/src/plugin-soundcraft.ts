@@ -9,7 +9,17 @@ import { DeviceOfflineError, type DeviceProfile, type FunctionDef, type Plugin, 
  */
 
 export type ChannelKind = "input" | "line" | "player" | "aux" | "fx" | "sub" | "vca";
-const MAX_NUMBER: Record<ChannelKind, number> = { input: 24, line: 2, player: 2, aux: 10, fx: 4, sub: 6, vca: 6 };
+export type MixerModel = "ui12" | "ui16" | "ui24";
+/**
+ * Channels per model. Values copied from DEVICE_CAPABILITIES of soundcraft-ui-connection 7.1.0
+ * (a test compares them with the installed library). The model is not detected from the mixer;
+ * it comes from the profile and a wrong entry is caught by the hardware check.
+ */
+export const MODEL_CHANNELS: Record<MixerModel, Record<ChannelKind, number>> = {
+  ui12: { input: 8, line: 2, player: 2, fx: 4, sub: 4, aux: 4, vca: 0 },
+  ui16: { input: 12, line: 2, player: 2, fx: 4, sub: 4, aux: 6, vca: 0 },
+  ui24: { input: 24, line: 2, player: 2, fx: 4, sub: 6, aux: 10, vca: 6 },
+};
 
 export interface SoundcraftChannel {
   id: string;
@@ -20,6 +30,8 @@ export interface SoundcraftChannel {
 export interface SoundcraftConfig {
   /** Host name or IPv4 address of the mixer, taken from the device profile. */
   host: string;
+  /** Mixer model; limits the channel numbers. Ui24R is "ui24". */
+  model: MixerModel;
   channels: SoundcraftChannel[];
 }
 
@@ -42,10 +54,15 @@ export type MixerPortFactory = (host: string) => MixerPort;
 const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
 
 function parseConfig(raw: unknown): SoundcraftConfig {
-  const r = raw as { host?: unknown; channels?: unknown } | null;
+  const r = raw as { host?: unknown; model?: unknown; channels?: unknown } | null;
   if (typeof r?.host !== "string" || !HOST_RE.test(r.host)) {
     throw new Error("soundcraft-ui: host fehlt oder ist ungültig (Hostname oder IPv4, ohne Schema/Port)");
   }
+  if (typeof r.model !== "string" || !(r.model in MODEL_CHANNELS)) {
+    throw new Error('soundcraft-ui: model fehlt oder ist ungültig ("ui12", "ui16" oder "ui24" für die Ui24R)');
+  }
+  const model = r.model as MixerModel;
+  const max = MODEL_CHANNELS[model];
   if (!Array.isArray(r.channels) || r.channels.length === 0) throw new Error("soundcraft-ui: channels fehlt");
   const ids = new Set<string>();
   const used = new Set<string>();
@@ -54,14 +71,14 @@ function parseConfig(raw: unknown): SoundcraftConfig {
     if (typeof c?.id !== "string" || !/^[a-z0-9]+$/.test(c.id) || ids.has(c.id) || typeof c?.name !== "string" || !c.name) {
       throw new Error("soundcraft-ui: ungültiger Kanal (id/name)");
     }
-    if (!(type in MAX_NUMBER) || !Number.isInteger(c.number) || c.number < 1 || c.number > MAX_NUMBER[type]) {
-      throw new Error(`soundcraft-ui: ungültiger Kanaltyp oder -nummer bei ${c.id}`);
+    if (!(type in max) || !Number.isInteger(c.number) || c.number < 1 || c.number > max[type]) {
+      throw new Error(`soundcraft-ui: ${type} ${c.number} gibt es bei ${model} nicht (Kanal ${c.id})`);
     }
     if (used.has(`${type}${c.number}`)) throw new Error(`soundcraft-ui: ${type} ${c.number} doppelt belegt`);
     ids.add(c.id);
     used.add(`${type}${c.number}`);
   }
-  return { host: r.host, channels: r.channels.map((c) => ({ id: c.id, name: c.name, type: c.type, number: c.number })) };
+  return { host: r.host, model, channels: r.channels.map((c) => ({ id: c.id, name: c.name, type: c.type, number: c.number })) };
 }
 
 class SoundcraftInstance implements PluginInstance {
@@ -101,7 +118,9 @@ class SoundcraftInstance implements PluginInstance {
   async stop(): Promise<void> {
     for (const u of this.unsubs.splice(0)) u();
     this.online = false;
-    await this.port?.disconnect().catch(() => {});
+    // disconnect() of the library can hang while the mixer is unreachable; never let that block shutdown.
+    const timeout = new Promise<void>((r) => setTimeout(r, 2000));
+    await Promise.race([this.port?.disconnect().catch(() => {}), timeout]);
   }
 
   async execute(fn: string, value: number): Promise<void> {

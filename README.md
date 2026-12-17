@@ -64,13 +64,13 @@ Das Plugin steuert Ui12, Ui16 und Ui24R und liegt hinter dem Plugin-Vertrag (`se
 
 ```json
 { "id": "mixer-1", "name": "Mischpult", "plugin": "soundcraft-ui", "enabled": true,
-  "config": { "host": "<Hostname oder IPv4 des Mischpults>",
+  "config": { "host": "<Hostname oder IPv4 des Mischpults>", "model": "ui24",
               "channels": [{ "id": "ch1", "name": "Rednerpult", "type": "input", "number": 1 }] } }
 ```
 
-Kanaltypen: `input`, `line`, `player`, `aux`, `fx`, `sub`, `vca`. Je Kanal gibt es Fader (0..1) und Stumm. Das Pult meldet Änderungen zurück; die Oberfläche zeigt nur, was das Pult meldet. Ist das Pult nicht erreichbar, startet der Server trotzdem, das Gerät steht auf „offline“, und Szenen führen den erreichbaren Teil aus. Beim Start werden keine Befehle gesendet.
+`model` ist `ui12`, `ui16` oder `ui24` (Ui24R) und begrenzt die Kanalnummern je Modell. Kanaltypen: `input`, `line`, `player`, `aux`, `fx`, `sub`, `vca`. Je Kanal gibt es Fader (0..1) und Stumm. Das Pult meldet Änderungen zurück; die Oberfläche zeigt nur, was das Pult meldet. Ist das Pult nicht erreichbar, startet der Server trotzdem, das Gerät steht auf „offline“, und Szenen führen den erreichbaren Teil aus. Beim Start werden keine Befehle gesendet.
 
-**Prüfstand:** Getestet nur gegen ein simuliertes Mischpult (`plugin-soundcraft.test.ts`: Profil-Adresse, Rückmeldung, Ausfall, Reconnect, Szenen-Teilausfall, Konfigurationsprüfung). **Nicht gegen echte Hardware geprüft.** In der Test-VM zu prüfen: Verbindungsaufbau und automatischer Reconnect, ob Fader-/Stumm-Änderungen vom Pult zurückgemeldet werden (auch die eigenen), Fader-Skalierung 0..1 gegenüber dem Pult, Kanalnummern je Modell (Ui12/Ui16 haben weniger Eingänge als Ui24R; das Plugin prüft nur die Obergrenze der Ui24R), Verhalten bei Pult-Neustart und bei mehreren gleichzeitigen Clients (die Ui-Pulte erlauben nur eine begrenzte Zahl).
+**Prüfstand:** Getestet nur gegen ein simuliertes Mischpult (`plugin-soundcraft.test.ts`: Profil-Adresse, Rückmeldung, Ausfall, Reconnect, Szenen-Teilausfall, Modellgrenzen, Konfigurationsprüfung). Hardwaretest: [Checkliste und Skript](docs/hardwaretest-soundcraft.md) (`npm run check:soundcraft -w server -- --host <Host> --model ui24`). **Nicht gegen echte Hardware geprüft.** In der Test-VM zu prüfen: Verbindungsaufbau und automatischer Reconnect, ob Fader-/Stumm-Änderungen vom Pult zurückgemeldet werden (auch die eigenen), Fader-Skalierung 0..1 gegenüber dem Pult, Kanalgrenzen je Modell (Werte aus der Bibliothek, nicht vom Pult), Verhalten bei Pult-Neustart und bei mehreren gleichzeitigen Clients (die Ui-Pulte erlauben nur eine begrenzte Zahl).
 
 ## Erster Meilenstein
 
