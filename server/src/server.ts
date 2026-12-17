@@ -102,12 +102,9 @@ export function createApp(opts: Options): Server {
       } catch { /* fall through to 400 */ }
       if (!username || !password) return json(res, 400, { error: "Benutzername und Passwort angeben" });
       const key = `${username.toLowerCase()}|${req.socket.remoteAddress}`;
-      if (throttle.blocked(key)) return json(res, 429, { error: "Zu viele Versuche, bitte eine Minute warten" });
+      if (!throttle.take(key)) return json(res, 429, { error: "Zu viele Versuche, bitte eine Minute warten" });
       const a = await accounts.verify(username, password);
-      if (!a) {
-        throttle.fail(key);
-        return json(res, 401, { error: "Benutzername oder Passwort falsch" });
-      }
+      if (!a) return json(res, 401, { error: "Benutzername oder Passwort falsch" });
       throttle.ok(key);
       return json(res, 200, toMe(a), { "set-cookie": setCookie(sessions.create(a.id)) });
     }

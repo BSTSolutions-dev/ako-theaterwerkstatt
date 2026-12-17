@@ -41,20 +41,26 @@ export function setCookie(token: string): string {
 }
 export const clearCookie = `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
 
-/** Blocks password guessing: 5 failures per user+address lock further tries for one minute. */
+/**
+ * Blocks password guessing: 5 attempts per user+address within a minute, then a one-minute lock.
+ * take() counts the attempt BEFORE the password is checked, so parallel requests cannot slip past
+ * the limit while earlier checks are still running. A correct password clears the count with ok().
+ */
 export class LoginThrottle {
-  private fails = new Map<string, { n: number; until: number }>();
+  private tries = new Map<string, { n: number; since: number }>();
   constructor(private now = () => Date.now()) {}
-  blocked(key: string): boolean {
-    const f = this.fails.get(key);
-    return !!f && f.n >= 5 && f.until > this.now();
-  }
-  fail(key: string): void {
-    const f = this.fails.get(key);
-    const n = f && f.until > this.now() ? f.n + 1 : 1;
-    this.fails.set(key, { n, until: this.now() + 60_000 });
+  /** Returns false if the key is locked; otherwise counts one attempt. */
+  take(key: string): boolean {
+    const t = this.tries.get(key);
+    if (!t || this.now() - t.since > 60_000) {
+      this.tries.set(key, { n: 1, since: this.now() });
+      return true;
+    }
+    if (t.n >= 5) return false;
+    t.n++;
+    return true;
   }
   ok(key: string): void {
-    this.fails.delete(key);
+    this.tries.delete(key);
   }
 }
