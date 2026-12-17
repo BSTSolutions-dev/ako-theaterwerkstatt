@@ -42,6 +42,19 @@ Eine lokale, touchfreundliche Weboberfläche für Licht und Ton. Im Alltag reich
 
 **Konsequenz:** Eine Sprache für Server und UI. Abhängigkeiten des Servers: nur `ws` (WebSocket). Die Oberfläche nutzt React, React Aria Components und eigene CSS-Tokens (siehe [docs/ui-design.md](docs/ui-design.md)).
 
+## Art-Net-Licht (Plugin `artnet`)
+
+Sendet ArtDMX (UDP, Port 6454) an einen Node und ein Universum. Profil-Beispiel für `data/profiles.json`; die Node-Adresse steht nur im Profil, nie im Code:
+
+```json
+{ "id": "licht-1", "name": "Licht", "plugin": "artnet", "enabled": true,
+  "config": { "host": "<Node-IP oder Hostname>", "universe": 0, "refreshMs": 1000,
+    "fixtures": [ { "id": "buehne", "name": "Bühne", "channel": 1 },
+                  { "id": "publikum", "name": "Publikum", "channel": 2 } ] } }
+```
+
+Verhalten: Ein Wert (0..1 wird zu 0..255) gilt nur als **„gesendet“**, nie als bestätigt (DMX hat keine Rückmeldung). Der letzte Frame wird alle `refreshMs` (100..4000) wiederholt. Nach einem Serverneustart wird nichts gesendet, bis der erste Befehl kommt, damit der Raum nicht dunkel wird. „Online“ heißt nur: lokaler Socket funktioniert und das Netz hat den Versand nicht abgelehnt. Ob der Node antwortet, prüft erst ArtPoll (noch nicht umgesetzt). Eine Fixture belegt einen 8-Bit-Kanal; 16 Bit, RGB-Fixtures und ArtPoll folgen bei Bedarf. **Nur lokal gegen einen UDP-Empfänger getestet, noch nicht an echter Hardware.**
+
 ## Starten und testen
 
 Voraussetzung: Node 22.
