@@ -8,3 +8,6 @@ export interface Device {
 export interface Scene { id: string; name: string; actions: { device: string; fn: string; value: number }[] }
 export interface PartResult { device: string; fn: string; ok: boolean; error?: string }
 export interface SceneResult { sceneId: string; status: "applied" | "partial" | "failed"; parts: PartResult[]; at: number }
+
+export type Right = "live" | "scene.run" | "scene.edit" | "config";
+export interface Me { username: string; rights: Right[] }

@@ -54,9 +54,18 @@ npm run typecheck
 npm run dev      # Entwicklung: Server (8080) und Vite (5173) mit Proxy
 ```
 
-Der Server lauscht standardmäßig nur auf `127.0.0.1` (`HOST`, `PORT`, `DATA_DIR` per Umgebungsvariable). Solange es keine Anmeldung gibt, nicht im Netz freigeben. Beim ersten Start legt er `data/profiles.json` und `data/scenes.json` mit simulierten Geräten an. Die Leiste „Simulation“ unten schaltet Geräte ausfallen (`SIM_CONTROLS=0` blendet sie aus).
+**Konten:** Beim ersten Start legt der Server das Konto `admin` mit einem zufälligen Passwort an und gibt es einmal in der Konsole aus. Weitere Konten legt ein Admin an, es gibt keine Selbstregistrierung:
 
-**Stand des Prototyps:** Plugin-Registry, gespeicherte Geräteprofile, zwei simulierte Plugins (Mischpult mit Fader und Stumm je Kanal, Dimmer ohne Rückmeldung), Szene „Sprechveranstaltung“, Live-Abgleich in mehreren Browsern, Teilausfall-Anzeige. Nur simuliert geprüft, keine Hardware. **Noch nicht vorhanden:** Accounts und Rechte (der Test, dass ein reiner Szenen-Account keine Live-Regler setzen kann, folgt mit dem Account-System), Szenenbearbeitung, echte Plugins.
+```sh
+TW_PASSWORD='mindestens 8 Zeichen' npm run account -w server -- add lehrer scene.run
+npm run account -w server -- list      # weitere Befehle: rights, password, disable, enable
+```
+
+Rechte: `live` (Fader, Stumm, Dimmer), `scene.run` (gespeicherte Szenen starten), `scene.edit` (noch ohne Funktion), `config` (Anlage, Simulationsleiste). Der Server prüft das Recht bei jeder WebSocket-Nachricht und liest es dabei neu: ein Konto nur mit `scene.run` kann Szenen starten, aber keine einzelnen Regler setzen, auch nicht per direktem Aufruf. Entzogene Rechte und gesperrte Konten wirken sofort. Sitzung per HttpOnly-Cookie (`SameSite=Strict`, 12 Stunden, nur im Speicher), Passwörter als scrypt-Hash in `data/accounts.json`, fünf Fehlversuche sperren eine Minute. Gastzugang gibt es noch nicht (offene Entscheidung). Ohne HTTPS dürfen Passwörter nur im lokalen Testnetz laufen.
+
+Der Server lauscht standardmäßig nur auf `127.0.0.1` (`HOST`, `PORT`, `DATA_DIR` per Umgebungsvariable). Ohne HTTPS nicht ins offene Netz stellen. Beim ersten Start legt er `data/profiles.json` und `data/scenes.json` mit simulierten Geräten an. Die Leiste „Simulation“ unten schaltet Geräte ausfallen (`SIM_CONTROLS=0` blendet sie aus).
+
+**Stand des Prototyps:** Plugin-Registry, gespeicherte Geräteprofile, zwei simulierte Plugins (Mischpult mit Fader und Stumm je Kanal, Dimmer ohne Rückmeldung), Szene „Sprechveranstaltung“, Live-Abgleich in mehreren Browsern, Teilausfall-Anzeige. Nur simuliert geprüft, keine Hardware. **Noch nicht vorhanden:** Szenenbearbeitung mit Passwortbestätigung, Gastzugang, Konten-Verwaltung in der Oberfläche, echte Plugins.
 
 ## Erster Meilenstein
 
