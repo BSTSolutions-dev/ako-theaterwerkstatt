@@ -9,7 +9,10 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "dependencies": { "ws": "^8.18.0" },
+  "dependencies": {
+    "soundcraft-ui-connection": "^7.1.0",
+    "ws": "^8.18.0"
+  },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/ws": "^8.5.12",

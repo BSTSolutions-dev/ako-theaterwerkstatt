@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Hub } from "./hub.js";
+import { createSoundcraftPlugin } from "./plugin-soundcraft.js";
+import { soundcraftPortFactory } from "./soundcraft-port.js";
 import { simDimmerPlugin, simMixerPlugin } from "./plugins-sim.js";
 import { Store } from "./profiles.js";
 import { PluginRegistry } from "./registry.js";
@@ -13,6 +15,7 @@ const dataDir = resolve(process.env.DATA_DIR ?? "data");
 const registry = new PluginRegistry();
 registry.register(simMixerPlugin);
 registry.register(simDimmerPlugin);
+registry.register(createSoundcraftPlugin(soundcraftPortFactory));
 
 const store = new Store(dataDir);
 const hub = new Hub(registry, store.profiles(), store.scenes());
