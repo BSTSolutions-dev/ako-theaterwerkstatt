@@ -53,7 +53,9 @@ Sendet ArtDMX (UDP, Port 6454) an einen Node und ein Universum. Profil-Beispiel 
                   { "id": "publikum", "name": "Publikum", "channel": 2 } ] } }
 ```
 
-Verhalten: Ein Wert (0..1 wird zu 0..255) gilt nur als **„gesendet“**, nie als bestätigt (DMX hat keine Rückmeldung). Der letzte Frame wird alle `refreshMs` (100..4000) wiederholt. Nach einem Serverneustart wird nichts gesendet, bis der erste Befehl kommt, damit der Raum nicht dunkel wird. „Online“ heißt nur: lokaler Socket funktioniert und das Netz hat den Versand nicht abgelehnt. Ob der Node antwortet, prüft erst ArtPoll (noch nicht umgesetzt). Eine Fixture belegt einen 8-Bit-Kanal; 16 Bit, RGB-Fixtures und ArtPoll folgen bei Bedarf. **Nur lokal gegen einen UDP-Empfänger getestet, noch nicht an echter Hardware.**
+Verhalten: Ein Wert (0..1 wird zu 0..255) gilt nur als **„gesendet“**, nie als bestätigt (DMX hat keine Rückmeldung). Der letzte Frame wird alle `refreshMs` (100..4000) wiederholt. Nach einem Serverneustart wird nichts gesendet, bis der erste Befehl kommt, damit der Raum nicht dunkel wird.
+
+**Erreichbarkeit:** Standardmäßig (`poll: true`) sendet das Plugin alle `pollIntervalMs` (Standard 3000) ArtPoll an den Node. „Online“ gilt nur, solange ArtPollReply **von der Adresse des konfigurierten Nodes** eintrifft (Timeout: 3 Intervalle). Das zeigt, dass der Node lebt, nicht dass die Scheinwerfer dahinter funktionieren. Ohne Antwort bleibt das Gerät offline, der Kern sendet dann kein DMX und zeigt den Ausfall. Antworten schickt ein Node an UDP-Port 6454, darum lauscht das Plugin dort (`listenPort`); pro Rechner also nur ein Art-Net-Profil mit Polling, oder `poll: false` für Nodes, die nicht antworten (dann heißt „online“ nur: lokaler Socket geht und der Versand wurde nicht abgelehnt). Ein Fixture belegt einen 8-Bit-Kanal; 16 Bit, RGB-Fixtures und die Prüfung, ob der Node unser Universum ausgibt, folgen bei Bedarf. **Nur lokal gegen einen simulierten UDP-Node getestet, noch nicht an echter Hardware.**
 
 ## Starten und testen
 

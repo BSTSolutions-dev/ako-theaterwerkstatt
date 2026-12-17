@@ -1,13 +1,17 @@
 import { createSocket, type Socket } from "node:dgram";
+import { lookup } from "node:dns/promises";
 import { DeviceOfflineError, type DeviceProfile, type FunctionDef, type Plugin, type PluginEvent, type PluginInstance } from "./plugin.js";
 
 /**
  * Art-Net plugin: sends ArtDMX (OpCode 0x5000) to one node and one universe.
  *
  * Send-only: a sent DMX value is NOT feedback from the fixture, so every function has
- * feedback=false and the core only ever shows these values as "sent". "online" means the local
- * UDP socket works and the last send was not rejected by the network stack. It does not mean the
- * node answered (that would need ArtPoll, not implemented yet).
+ * feedback=false and the core only ever shows these values as "sent".
+ *
+ * Reachability is separate from values: with `poll` on, the plugin sends ArtPoll to the node and
+ * counts it as online only while an ArtPollReply from the node's address keeps arriving. That
+ * shows the NODE is alive, not that the fixtures behind it work. With `poll` off, "online" only
+ * means the local socket works and the last send was not rejected by the network stack.
  */
 export interface ArtnetFixture {
   id: string;
@@ -24,10 +28,38 @@ export interface ArtnetConfig {
   /** Resend interval for the last frame, ms. Nodes expect a steady refresh. */
   refreshMs: number;
   fixtures: ArtnetFixture[];
+  /** Send ArtPoll and require ArtPollReply for "online". */
+  poll: boolean;
+  pollIntervalMs: number;
+  /** Local UDP port for receiving replies. Nodes answer to 6454; 0 = any (tests, special setups). */
+  listenPort: number;
 }
 
 const ARTNET_PORT = 6454;
 const HEADER = Buffer.from("Art-Net\0", "latin1");
+
+/** Builds an ArtPoll packet (v14, 14 bytes): TalkToMe 0 = reply only to polls. */
+export function buildArtPoll(): Buffer {
+  const buf = Buffer.alloc(14);
+  HEADER.copy(buf, 0);
+  buf.writeUInt16LE(0x2000, 8);
+  buf.writeUInt16BE(14, 10);
+  return buf;
+}
+
+/** True if the datagram is an ArtPollReply (OpCode 0x2100). */
+export function isArtPollReply(msg: Buffer): boolean {
+  return msg.length >= 10 && msg.subarray(0, 8).equals(HEADER) && msg.readUInt16LE(8) === 0x2100;
+}
+
+export interface ArtnetDeps {
+  createSocket: () => Socket;
+  lookup: (host: string) => Promise<string>;
+}
+const realDeps: ArtnetDeps = {
+  createSocket: () => createSocket({ type: "udp4", reuseAddr: true }),
+  lookup: async (host) => (await lookup(host, { family: 4 })).address,
+};
 
 /** Builds one ArtDMX packet carrying a full 512 channel universe. */
 export function buildArtDmx(universe: number, sequence: number, data: Uint8Array): Buffer {
@@ -50,75 +82,113 @@ class ArtnetInstance implements PluginInstance {
   private socket?: Socket;
   private levels = new Uint8Array(512);
   private seq = 0;
-  private timer?: NodeJS.Timeout;
-  private online = false;
+  private refreshTimer?: NodeJS.Timeout;
+  private pollTimer?: NodeJS.Timeout;
+  private status: "online" | "offline" | undefined;
   /** Nothing is sent until the first command: a restart must not blackout the room. */
   private active = false;
+  private socketReady = false;
+  private sendOk = true;
+  private lastReply = 0;
+  private nodeAddress?: string;
 
-  constructor(private config: ArtnetConfig, private emit: (e: PluginEvent) => void) {
+  constructor(private config: ArtnetConfig, private emit: (e: PluginEvent) => void, private deps: ArtnetDeps) {
     this.functions = config.fixtures.map((f) => ({ id: f.id, label: f.name, kind: "level" as const, feedback: false }));
   }
 
   async start(): Promise<void> {
-    const socket = createSocket("udp4");
+    const socket = this.deps.createSocket();
     this.socket = socket;
-    socket.on("error", () => this.setOnline(false)); // async socket errors, e.g. ICMP unreachable
+    socket.on("error", () => {
+      this.sendOk = false; // e.g. ICMP unreachable; the next successful send or poll clears it
+      this.recompute();
+    });
+    socket.on("message", (msg, rinfo) => {
+      // Only a reply from the configured node counts, not any Art-Net device on the network.
+      if (isArtPollReply(msg) && rinfo.address === this.nodeAddress) {
+        this.lastReply = Date.now();
+        this.recompute();
+      }
+    });
     await new Promise<void>((res, rej) => {
       socket.once("error", rej);
-      socket.bind(0, () => {
+      socket.bind(this.config.listenPort, () => {
         socket.off("error", rej);
         res();
       });
     });
-    this.setOnline(true);
+    this.socketReady = true;
+    if (this.config.poll) {
+      void this.pollOnce();
+      this.pollTimer = setInterval(() => void this.pollOnce(), this.config.pollIntervalMs);
+      this.pollTimer.unref();
+    }
+    this.recompute();
   }
 
   async stop(): Promise<void> {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = undefined;
+    clearInterval(this.refreshTimer);
+    clearInterval(this.pollTimer);
+    this.refreshTimer = this.pollTimer = undefined;
     const s = this.socket;
     this.socket = undefined;
+    this.socketReady = false;
     if (s) await new Promise<void>((res) => s.close(() => res()));
   }
 
   async execute(fn: string, value: number): Promise<void> {
     const fixture = this.config.fixtures.find((f) => f.id === fn);
     if (!fixture) throw new Error(`Unbekannte Funktion: ${fn}`);
+    if (this.status !== "online") throw new DeviceOfflineError();
     this.levels[fixture.channel - 1] = Math.round(Math.min(1, Math.max(0, value)) * 255);
     if (!this.active) {
       this.active = true;
-      this.timer = setInterval(() => void this.send().catch(() => {}), this.config.refreshMs);
-      this.timer.unref();
+      this.refreshTimer = setInterval(() => void this.sendFrame().catch(() => {}), this.config.refreshMs);
+      this.refreshTimer.unref();
     }
-    await this.send();
+    await this.sendFrame();
   }
 
-  private send(): Promise<void> {
+  private async pollOnce(): Promise<void> {
+    try {
+      this.nodeAddress = await this.deps.lookup(this.config.host);
+      await this.sendPacket(buildArtPoll());
+    } catch {
+      /* sendPacket/lookup failure already lowers reachability via recompute */
+      this.sendOk = false;
+    }
+    this.recompute();
+  }
+
+  private sendFrame(): Promise<void> {
+    this.seq = this.seq === 255 ? 1 : this.seq + 1; // 0 would disable sequencing
+    return this.sendPacket(buildArtDmx(this.config.universe, this.seq, this.levels));
+  }
+
+  private sendPacket(packet: Buffer): Promise<void> {
     const socket = this.socket;
     if (!socket) return Promise.reject(new DeviceOfflineError());
-    this.seq = this.seq === 255 ? 1 : this.seq + 1; // 0 would disable sequencing
-    const packet = buildArtDmx(this.config.universe, this.seq, this.levels);
     return new Promise((res, rej) => {
       socket.send(packet, this.config.port, this.config.host, (err) => {
-        if (err) {
-          this.setOnline(false);
-          rej(new DeviceOfflineError());
-        } else {
-          this.setOnline(true);
-          res();
-        }
+        this.sendOk = !err;
+        this.recompute();
+        if (err) rej(new DeviceOfflineError());
+        else res();
       });
     });
   }
 
-  private setOnline(online: boolean): void {
-    if (online === this.online) return;
-    this.online = online;
-    this.emit({ type: "status", status: online ? "online" : "offline" });
+  private recompute(): void {
+    const reachable = !this.config.poll || Date.now() - this.lastReply <= this.config.pollIntervalMs * 3;
+    const status = this.socketReady && this.sendOk && reachable ? "online" : "offline";
+    if (status === this.status) return;
+    this.status = status;
+    this.emit({ type: "status", status });
   }
 }
 
-export const artnetPlugin: Plugin<ArtnetConfig> = {
+export function createArtnetPlugin(deps: ArtnetDeps = realDeps): Plugin<ArtnetConfig> {
+  return {
   id: "artnet",
   label: "Art-Net (DMX über Netzwerk)",
   domain: "light",
@@ -143,7 +213,15 @@ export const artnetPlugin: Plugin<ArtnetConfig> = {
       ids.add(f.id);
       channels.add(f.channel);
     }
-    return { host: c.host.trim(), port, universe, refreshMs, fixtures: c.fixtures };
+    const poll = c.poll ?? true;
+    if (typeof poll !== "boolean") throw new Error("artnet: poll muss true/false sein");
+    const pollIntervalMs = c.pollIntervalMs ?? 3000;
+    if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 100 || pollIntervalMs > 30000) throw new Error("artnet: pollIntervalMs muss 100..30000 sein");
+    const listenPort = c.listenPort ?? ARTNET_PORT;
+    if (!Number.isInteger(listenPort) || listenPort < 0 || listenPort > 65535) throw new Error("artnet: ungültiger listenPort");
+    return { host: c.host.trim(), port, universe, refreshMs, fixtures: c.fixtures, poll, pollIntervalMs, listenPort };
   },
-  create: (_profile: DeviceProfile, config, emit) => new ArtnetInstance(config, emit),
-};
+  create: (_profile: DeviceProfile, config, emit) => new ArtnetInstance(config, emit, deps),
+  };
+}
+export const artnetPlugin = createArtnetPlugin();
