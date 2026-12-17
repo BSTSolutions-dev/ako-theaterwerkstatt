@@ -112,6 +112,11 @@ export class AccountStore {
   }
 }
 
+/** Safe view of an account for the admin list: never the hash. */
+export function toListed(a: Account) {
+  return { id: a.id, username: a.username, rights: a.rights, disabled: a.disabled };
+}
+
 export function toMe(a: Account): Me {
   return { username: a.username, rights: a.rights };
 }

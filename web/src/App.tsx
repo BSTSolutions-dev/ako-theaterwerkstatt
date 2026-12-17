@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
+import { AccountsDialog } from "./components/AccountsDialog";
 import { ChannelStrip } from "./components/ChannelStrip";
 import { ControlButton } from "./components/ControlButton";
 import { Fader } from "./components/Fader";
@@ -34,6 +35,7 @@ function sceneStatus(scene: Scene, s: HubState): { text: string; tone: "ok" | "w
 export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void; onAuthLost: () => void }) {
   const { state, set, runScene, saveScene, deleteScene, dismissError } = useHub(onAuthLost);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
   const canLive = me.rights.includes("live");
   const canRunScene = me.rights.includes("scene.run");
   const devices = state.order.map((id) => state.devices[id]!).filter(Boolean);
@@ -51,6 +53,7 @@ export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void
         </TabList>
         <div className="bar-status">
           {state.sim && <span className="sim-tag">Simulation</span>}
+          {me.rights.includes("config") && <ControlButton onPress={() => setAccountsOpen(true)}>Konten</ControlButton>}
           <span className="user">{me.username}</span>
           <ControlButton onPress={onLogout}>Abmelden</ControlButton>
           {state.conn !== "open"
@@ -84,6 +87,8 @@ export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void
 
       <SceneEditor isOpen={editorOpen} me={me} scenes={state.scenes} devices={devices} error={state.error} saved={state.saved}
           onSave={saveScene} onDelete={deleteScene} onClearError={dismissError} onClose={() => setEditorOpen(false)} />
+
+      <AccountsDialog isOpen={accountsOpen} myName={me.username} onClose={() => setAccountsOpen(false)} />
 
       {state.sim && (
         <footer className="sim-panel" aria-label="Simulation">

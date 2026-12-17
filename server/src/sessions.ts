@@ -22,6 +22,10 @@ export class Sessions {
     }
     return s.accountId;
   }
+  /** Ends every session of one account, e.g. after a password reset. */
+  destroyAccount(accountId: string): void {
+    for (const [t, s] of this.map) if (s.accountId === accountId) this.map.delete(t);
+  }
   destroy(token: string | undefined): void {
     if (token) this.map.delete(token);
   }

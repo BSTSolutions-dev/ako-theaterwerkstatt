@@ -13,3 +13,4 @@ export interface SceneResult { sceneId: string; status: "applied" | "partial" | 
 
 export type Right = "live" | "scene.run" | "scene.edit" | "config";
 export interface Me { username: string; rights: Right[] }
+export interface Listed { id: string; username: string; rights: Right[]; disabled: boolean }

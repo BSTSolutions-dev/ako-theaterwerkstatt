@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { toMe, type Account, type AccountStore, type Right } from "./accounts.js";
+import { RIGHTS, toListed, toMe, type Account, type AccountStore, type Right } from "./accounts.js";
 import { CommandError, type Hub } from "./hub.js";
 import type { Scene } from "./profiles.js";
 import { randomBytes } from "node:crypto";
@@ -97,7 +97,7 @@ export function createApp(opts: Options): Server {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
       if (url.pathname.startsWith("/api/")) {
-        if (req.method === "POST" && !sameOrigin(req)) return json(res, 403, { error: "Ungültiger Ursprung" });
+        if (req.method !== "GET" && !sameOrigin(req)) return json(res, 403, { error: "Ungültiger Ursprung" });
         return await api(req, res, url.pathname);
       }
       if (req.method !== "GET") return void res.writeHead(404).end();
@@ -131,6 +131,7 @@ export function createApp(opts: Options): Server {
       sessions.destroy(cookieFrom(req.headers.cookie));
       return json(res, 200, {}, { "set-cookie": clearCookie });
     }
+    if (path === "/api/accounts" || path.startsWith("/api/accounts/")) return await accountsApi(req, res, path);
     if (path.startsWith("/api/sim/") && req.method === "POST" && opts.simControls) {
       const a = accountOf(req);
       if (!a) return json(res, 401, { error: "Nicht angemeldet" });
@@ -144,6 +145,55 @@ export function createApp(opts: Options): Server {
       } catch {
         return json(res, 400, { error: "Ungültige Anfrage" });
       }
+    }
+    return json(res, 404, { error: "Nicht gefunden" });
+  }
+
+  /**
+   * Account administration: needs the config right AND the admin's own password for every change.
+   * It refuses changes that would lock everyone out of administration.
+   */
+  async function accountsApi(req: IncomingMessage, res: ServerResponse, path: string) {
+    const admin = accountOf(req);
+    if (!admin) return json(res, 401, { error: "Nicht angemeldet" });
+    if (!admin.rights.includes("config")) return json(res, 403, { error: "Keine Berechtigung" });
+    if (path === "/api/accounts" && req.method === "GET") return json(res, 200, accounts.list().map(toListed));
+
+    let b: any;
+    try { b = JSON.parse((await readBody(req)) ?? ""); } catch { return json(res, 400, { error: "Ungültige Anfrage" }); }
+    if (typeof b?.adminPassword !== "string") return json(res, 400, { error: "Passwort zur Bestätigung fehlt" });
+    const key = `${admin.username.toLowerCase()}|${req.socket.remoteAddress}`;
+    if (!throttle.take(key)) return json(res, 429, { error: "Zu viele Versuche, bitte eine Minute warten" });
+    if (!(await accounts.verify(admin.username, b.adminPassword))) return json(res, 403, { error: "Passwort falsch" });
+    throttle.ok(key);
+
+    const rightsOk = (r: unknown): r is Right[] => Array.isArray(r) && r.every((x) => RIGHTS.includes(x));
+    try {
+      if (path === "/api/accounts" && req.method === "POST") {
+        if (typeof b.username !== "string" || typeof b.password !== "string" || !rightsOk(b.rights)) throw new Error("Ungültige Anfrage");
+        return json(res, 201, toListed(await accounts.create(b.username, b.password, b.rights)));
+      }
+      const target = accounts.byId(path.slice("/api/accounts/".length));
+      if (req.method === "PATCH" && target) {
+        if (b.rights !== undefined && !rightsOk(b.rights)) throw new Error("Ungültige Anfrage");
+        if (b.disabled !== undefined && typeof b.disabled !== "boolean") throw new Error("Ungültige Anfrage");
+        if (b.password !== undefined && typeof b.password !== "string") throw new Error("Ungültige Anfrage");
+        const rights: Right[] = b.rights ?? target.rights;
+        const disabled: boolean = b.disabled ?? target.disabled;
+        // Keep at least one active account that can administer, and never let admins lock themselves out.
+        const others = accounts.list().filter((x) => x.id !== target.id && !x.disabled && x.rights.includes("config"));
+        if ((!rights.includes("config") || disabled) && target.rights.includes("config") && !target.disabled && others.length === 0) {
+          throw new Error("Es muss mindestens ein aktives Konto mit Recht „config“ bleiben");
+        }
+        if (target.id === admin.id && (disabled || !rights.includes("config"))) throw new Error("Das eigene Konto kann nicht gesperrt oder herabgestuft werden");
+        if (b.password !== undefined) await accounts.setPassword(target.id, b.password);
+        accounts.setRights(target.id, rights);
+        accounts.setDisabled(target.id, disabled);
+        if (b.password !== undefined || disabled) sessions.destroyAccount(target.id);
+        return json(res, 200, toListed(target));
+      }
+    } catch (e) {
+      return json(res, 400, { error: (e as Error).message });
     }
     return json(res, 404, { error: "Nicht gefunden" });
   }
@@ -165,10 +215,10 @@ export function createApp(opts: Options): Server {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       return void socket.destroy();
     }
-    wss.handleUpgrade(req, socket, head, (ws) => connect(ws, a.id, req.socket.remoteAddress));
+    wss.handleUpgrade(req, socket, head, (ws) => connect(ws, a.id, req.socket.remoteAddress, cookieFrom(req.headers.cookie)));
   });
 
-  function connect(ws: WebSocket, accountId: string, remote: string | undefined) {
+  function connect(ws: WebSocket, accountId: string, remote: string | undefined, token: string | undefined) {
     const send = (m: unknown) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
     // Subscribe first, then send the snapshot: no change can fall between the two.
     // Clients get a scene list without account ids: "shared" says whether it belongs to everyone.
@@ -188,7 +238,7 @@ export function createApp(opts: Options): Server {
       if (!m) return send({ type: "error", message: "Ungültige Nachricht" });
       // Re-read the account for every message: a revoked right or disabled account applies at once.
       const a = accounts.byId(accountId);
-      if (!a || a.disabled) return void ws.close(4401, "Nicht angemeldet");
+      if (!a || a.disabled || sessions.accountId(token) !== accountId) return void ws.close(4401, "Nicht angemeldet");
       if (!a.rights.includes(NEEDS[m.type])) {
         return send({ type: "error", message: "Keine Berechtigung", device: m.type === "set" ? m.device : undefined, fn: m.type === "set" ? m.fn : undefined });
       }
