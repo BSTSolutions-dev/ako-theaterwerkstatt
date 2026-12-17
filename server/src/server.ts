@@ -4,6 +4,8 @@ import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { toMe, type Account, type AccountStore, type Right } from "./accounts.js";
 import { CommandError, type Hub } from "./hub.js";
+import type { Scene } from "./profiles.js";
+import { randomBytes } from "node:crypto";
 import { simControls } from "./plugins-sim.js";
 import { clearCookie, COOKIE, cookieFrom, LoginThrottle, Sessions, setCookie } from "./sessions.js";
 
@@ -22,21 +24,38 @@ const MIME: Record<string, string> = {
   ".svg": "image/svg+xml", ".json": "application/json",
 };
 
+interface SceneDraft {
+  id?: string;
+  name: string;
+  actions: { device: string; fn: string; value: number }[];
+  shared?: boolean;
+}
+
 type ClientMsg =
   | { type: "set"; device: string; fn: string; value: number }
-  | { type: "scene"; scene: string };
+  | { type: "scene"; scene: string }
+  | { type: "scene.save"; scene: SceneDraft; password: string }
+  | { type: "scene.delete"; scene: string; password: string };
 
 function parse(raw: string): ClientMsg | null {
   try {
     const m = JSON.parse(raw);
     if (m?.type === "set" && typeof m.device === "string" && typeof m.fn === "string" && typeof m.value === "number") return m;
     if (m?.type === "scene" && typeof m.scene === "string") return m;
+    if (m?.type === "scene.delete" && typeof m.scene === "string" && typeof m.password === "string") return m;
+    const d = m?.scene;
+    if (m?.type === "scene.save" && typeof m.password === "string" && typeof d?.name === "string" && Array.isArray(d.actions)
+      && (d.id === undefined || typeof d.id === "string")
+      && d.actions.every((a: any) => typeof a?.device === "string" && typeof a?.fn === "string" && typeof a?.value === "number")) return m;
   } catch { /* ignore */ }
   return null;
 }
 
 /** Which right each action needs. The server checks this on every message. */
-const NEEDS: Record<ClientMsg["type"], Right> = { set: "live", scene: "scene.run" };
+const NEEDS: Record<ClientMsg["type"], Right> = { set: "live", scene: "scene.run", "scene.save": "scene.edit", "scene.delete": "scene.edit" };
+
+/** Shared scenes are visible to everyone who may run scenes; personal scenes only to their owner. */
+const visibleTo = (s: Scene, a: Account) => !s.owner || s.owner === a.id;
 
 function sameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
@@ -102,12 +121,9 @@ export function createApp(opts: Options): Server {
       } catch { /* fall through to 400 */ }
       if (!username || !password) return json(res, 400, { error: "Benutzername und Passwort angeben" });
       const key = `${username.toLowerCase()}|${req.socket.remoteAddress}`;
-      if (throttle.blocked(key)) return json(res, 429, { error: "Zu viele Versuche, bitte eine Minute warten" });
+      if (!throttle.take(key)) return json(res, 429, { error: "Zu viele Versuche, bitte eine Minute warten" });
       const a = await accounts.verify(username, password);
-      if (!a) {
-        throttle.fail(key);
-        return json(res, 401, { error: "Benutzername oder Passwort falsch" });
-      }
+      if (!a) return json(res, 401, { error: "Benutzername oder Passwort falsch" });
       throttle.ok(key);
       return json(res, 200, toMe(a), { "set-cookie": setCookie(sessions.create(a.id)) });
     }
@@ -149,15 +165,23 @@ export function createApp(opts: Options): Server {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       return void socket.destroy();
     }
-    wss.handleUpgrade(req, socket, head, (ws) => connect(ws, a.id));
+    wss.handleUpgrade(req, socket, head, (ws) => connect(ws, a.id, req.socket.remoteAddress));
   });
 
-  function connect(ws: WebSocket, accountId: string) {
+  function connect(ws: WebSocket, accountId: string, remote: string | undefined) {
     const send = (m: unknown) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
     // Subscribe first, then send the snapshot: no change can fall between the two.
-    const off = hub.subscribe((e) => send(e));
+    // Clients get a scene list without account ids: "shared" says whether it belongs to everyone.
+    const mine = () => hub.allScenes()
+      .filter((sc) => { const a = accounts.byId(accountId); return !!a && visibleTo(sc, a); })
+      .map(({ owner, ...rest }) => ({ ...rest, shared: !owner }));
+    const off = hub.subscribe((e) => {
+      if (e.type === "scenes") return send({ type: "scenes", scenes: mine() });
+      if (e.type === "sceneResult" && !mine().some((sc) => sc.id === e.result.sceneId)) return; // not someone else's personal scene
+      send(e);
+    });
     const first = accounts.byId(accountId)!;
-    send({ type: "snapshot", ...hub.snapshot(), me: toMe(first), sim: !!opts.simControls && first.rights.includes("config") });
+    send({ type: "snapshot", ...hub.snapshot(), scenes: mine(), me: toMe(first), sim: !!opts.simControls && first.rights.includes("config") });
     ws.on("close", off);
     ws.on("message", async (data) => {
       const m = parse(data.toString());
@@ -170,7 +194,19 @@ export function createApp(opts: Options): Server {
       }
       try {
         if (m.type === "set") await hub.set(m.device, m.fn, m.value);
-        else await hub.applyScene(m.scene);
+        else if (m.type === "scene") {
+          const sc = hub.allScenes().find((x) => x.id === m.scene);
+          if (!sc || !visibleTo(sc, a)) throw new CommandError("Unbekannte Szene");
+          await hub.applyScene(m.scene);
+        } else {
+          // Saving changes stored behaviour: ask for the password again, with the same lockout as the login.
+          const key = `${a.username.toLowerCase()}|${remote}`;
+          if (!throttle.take(key)) throw new CommandError("Zu viele Versuche, bitte eine Minute warten");
+          if (!(await accounts.verify(a.username, m.password))) throw new CommandError("Passwort falsch");
+          throttle.ok(key);
+          if (m.type === "scene.save") saveScene(a, m.scene); else deleteScene(a, m.scene);
+          send({ type: "sceneSaved" });
+        }
       } catch (err) {
         send({
           type: "error",
@@ -180,6 +216,33 @@ export function createApp(opts: Options): Server {
         });
       }
     });
+  }
+
+  /** Own scenes need scene.edit. Shared scenes need config. Someone else's personal scene does not exist for you. */
+  function editable(a: Account, sc: Scene): boolean {
+    if (!visibleTo(sc, a)) throw new CommandError("Unbekannte Szene");
+    if (!sc.owner && !a.rights.includes("config")) throw new CommandError("Keine Berechtigung");
+    return true;
+  }
+
+  function saveScene(a: Account, d: SceneDraft) {
+    const existing = d.id ? hub.allScenes().find((x) => x.id === d.id) : undefined;
+    if (d.id && !existing) throw new CommandError("Unbekannte Szene");
+    if (existing) {
+      editable(a, existing);
+      hub.saveScene({ id: existing.id, name: d.name, actions: d.actions, ...(existing.owner ? { owner: existing.owner } : {}) });
+    } else {
+      if (d.shared && !a.rights.includes("config")) throw new CommandError("Keine Berechtigung");
+      // A new scene is always an independent copy: it never shares edits with the scene it was made from.
+      hub.saveScene({ id: randomBytes(6).toString("hex"), name: d.name, actions: d.actions, ...(d.shared ? {} : { owner: a.id }) });
+    }
+  }
+
+  function deleteScene(a: Account, id: string) {
+    const sc = hub.allScenes().find((x) => x.id === id);
+    if (!sc) throw new CommandError("Unbekannte Szene");
+    editable(a, sc);
+    hub.deleteScene(id);
   }
 
   http.on("close", () => wss.close());

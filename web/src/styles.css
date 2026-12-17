@@ -90,3 +90,23 @@ h1, h2, h3, p { margin: 0; }
 .login label { display: flex; flex-direction: column; gap: var(--s1); font-size: 14px; color: var(--text-muted); }
 .login input { min-height: var(--hit); font: inherit; font-size: 16px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r1); padding: 0 var(--s3); }
 .login .error { min-height: 22px; font-size: 14px; }
+
+.overlay { pointer-events: auto; position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; padding: var(--s4); z-index: 10; }
+.modal { pointer-events: auto; width: min(560px, 100%); max-height: 100%; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); }
+.dialog { padding: var(--s6); display: flex; flex-direction: column; gap: var(--s4); outline: none; }
+.dialog form { display: flex; flex-direction: column; gap: var(--s4); }
+.dialog h2 { font-size: 20px; }
+.dialog-actions { display: flex; gap: var(--s3); flex-wrap: wrap; }
+.scene-list, .scene-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.scene-list li { display: flex; align-items: center; gap: var(--s2); }
+.scene-list-name { flex: 1; }
+.tag { border: 1px solid var(--line); border-radius: var(--r1); padding: 0 var(--s2); color: var(--text-muted); font-size: 14px; margin-left: var(--s2); }
+.scene-rows li { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); border-bottom: 1px solid var(--line); padding-bottom: var(--s2); }
+.check { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--hit); cursor: pointer; }
+.check .box { width: 24px; height: 24px; flex: none; border: 2px solid var(--text-muted); border-radius: var(--r1); display: inline-flex; align-items: center; justify-content: center; }
+.check[data-selected] .box { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.check[data-disabled] { opacity: 0.5; }
+.check[data-focus-visible] .box { outline: 3px solid var(--focus); outline-offset: 2px; }
+.field { display: flex; flex-direction: column; gap: var(--s1); font-size: 14px; color: var(--text-muted); }
+.field input { min-height: var(--hit); font: inherit; font-size: 16px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r1); padding: 0 var(--s3); }
+.dialog .error { min-height: 22px; font-size: 14px; }

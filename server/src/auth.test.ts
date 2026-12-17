@@ -114,6 +114,14 @@ describe("login", () => {
     expect(await attempt(PASSWORD)).toBe(429);
   });
 
+  it("parallel guesses cannot slip past the limit", async () => {
+    const { base } = await setup();
+    const codes = await Promise.all(Array.from({ length: 12 }, () =>
+      fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ username: "admin", password: "falsch falsch" }) }).then((r) => r.status)));
+    expect(codes.filter((c) => c === 401).length).toBe(5);
+    expect(codes.filter((c) => c === 429).length).toBe(7);
+  });
+
   it("a disabled account cannot log in", async () => {
     const { base, accounts } = await setup({ xx: ["live"] });
     accounts.setDisabled(accounts.byName("xx")!.id, true);
@@ -137,9 +145,9 @@ describe("accounts", () => {
   it("lock timing: throttle window expires", () => {
     let now = 0;
     const t = new LoginThrottle(() => now);
-    for (let i = 0; i < 5; i++) t.fail("k");
-    expect(t.blocked("k")).toBe(true);
+    for (let i = 0; i < 5; i++) expect(t.take("k")).toBe(true);
+    expect(t.take("k")).toBe(false);
     now = 61_000;
-    expect(t.blocked("k")).toBe(false);
+    expect(t.take("k")).toBe(true);
   });
 });

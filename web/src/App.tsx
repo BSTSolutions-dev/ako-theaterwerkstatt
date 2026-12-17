@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { ChannelStrip } from "./components/ChannelStrip";
 import { ControlButton } from "./components/ControlButton";
 import { Fader } from "./components/Fader";
 import { SceneButton } from "./components/SceneButton";
+import { SceneEditor } from "./components/SceneEditor";
 import { StatusIndicator } from "./components/StatusIndicator";
 import type { Device, Me, Scene } from "./types";
 import { useHub, type HubState } from "./useHub";
@@ -30,7 +32,8 @@ function sceneStatus(scene: Scene, s: HubState): { text: string; tone: "ok" | "w
 }
 
 export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void; onAuthLost: () => void }) {
-  const { state, set, runScene, dismissError } = useHub(onAuthLost);
+  const { state, set, runScene, saveScene, deleteScene, dismissError } = useHub(onAuthLost);
+  const [editorOpen, setEditorOpen] = useState(false);
   const canLive = me.rights.includes("live");
   const canRunScene = me.rights.includes("scene.run");
   const devices = state.order.map((id) => state.devices[id]!).filter(Boolean);
@@ -63,13 +66,14 @@ export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void
           {state.scenes.map((sc) => (
             <SceneButton key={sc.id} name={sc.name} active={sceneStatus(sc, state)?.active ?? false} disabled={!canRunScene} onPress={() => runScene(sc.id)} />
           ))}
+          {me.rights.includes("scene.edit") && <ControlButton onPress={() => { dismissError(); setEditorOpen(true); }}>Szenen bearbeiten</ControlButton>}
         </div>
         {/* fixed height: the result line never shifts the controls below */}
         <p className="scene-status" role="status">
           {lastStatus && lastScene
             ? <StatusIndicator tone={lastStatus.tone}>{`${lastScene.name}: ${lastStatus.text}`}</StatusIndicator>
             : ""}
-          {state.error && <> <StatusIndicator tone="error">{state.error}</StatusIndicator> <button className="link" onClick={dismissError}>Schließen</button></>}
+          {state.error && !editorOpen && <> <StatusIndicator tone="error">{state.error}</StatusIndicator> <button className="link" onClick={dismissError}>Schließen</button></>}
         </p>
       </section>
 
@@ -77,6 +81,9 @@ export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void
         <TabPanel id="light" className="panel"><LightPanel devices={devices.filter((d) => d.domain === "light")} state={state} set={set} canLive={canLive} /></TabPanel>
         <TabPanel id="audio" className="panel"><AudioPanel devices={devices.filter((d) => d.domain === "audio")} state={state} set={set} canLive={canLive} /></TabPanel>
       </main>
+
+      <SceneEditor isOpen={editorOpen} me={me} scenes={state.scenes} devices={devices} error={state.error} saved={state.saved}
+          onSave={saveScene} onDelete={deleteScene} onClearError={dismissError} onClose={() => setEditorOpen(false)} />
 
       {state.sim && (
         <footer className="sim-panel" aria-label="Simulation">

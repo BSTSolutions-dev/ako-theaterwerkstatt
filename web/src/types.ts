@@ -5,7 +5,9 @@ export interface Device {
   id: string; name: string; plugin: string; domain: "light" | "audio";
   status: Status; functions: FunctionDef[]; values: Record<string, ValueEntry>;
 }
-export interface Scene { id: string; name: string; actions: { device: string; fn: string; value: number }[] }
+export interface SceneAction { device: string; fn: string; value: number }
+export interface Scene { id: string; name: string; actions: SceneAction[]; shared: boolean }
+export interface SceneDraft { id?: string; name: string; actions: SceneAction[]; shared?: boolean }
 export interface PartResult { device: string; fn: string; ok: boolean; error?: string }
 export interface SceneResult { sceneId: string; status: "applied" | "partial" | "failed"; parts: PartResult[]; at: number }
 

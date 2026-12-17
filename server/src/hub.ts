@@ -26,7 +26,8 @@ export interface Snapshot {
 export type HubEvent =
   | { type: "value"; device: string; fn: string; entry: ValueEntry }
   | { type: "status"; device: string; status: ConnectionStatus }
-  | { type: "sceneResult"; result: SceneResult };
+  | { type: "sceneResult"; result: SceneResult }
+  | { type: "scenes" }; // the scene list changed; subscribers re-read it per account
 
 export interface PartResult {
   device: string;
@@ -59,8 +60,43 @@ export class Hub {
   constructor(
     private registry: PluginRegistry,
     private profiles: DeviceProfile[],
-    private scenes: Scene[],
-  ) {}
+    scenes: Scene[],
+  ) {
+    this.scenes = structuredClone(scenes); // callers' lists (and defaults) stay untouched
+  }
+  private scenes: Scene[];
+
+  allScenes(): Scene[] {
+    return this.scenes;
+  }
+
+  /** Creates or replaces a scene after checking every action against the live device list. */
+  saveScene(scene: Scene): void {
+    const name = scene.name.trim();
+    if (name.length < 1 || name.length > 40) throw new CommandError("Name muss 1 bis 40 Zeichen lang sein");
+    if (scene.actions.length === 0 || scene.actions.length > 100) throw new CommandError("Eine Szene braucht 1 bis 100 Aktionen");
+    const seen = new Set<string>();
+    for (const a of scene.actions) {
+      const def = this.devices.get(a.device)?.instance.functions.find((f) => f.id === a.fn);
+      if (!def) throw new CommandError("Unbekanntes Gerät oder unbekannte Funktion");
+      if (!Number.isFinite(a.value) || a.value < 0 || a.value > 1 || (def.kind === "toggle" && a.value !== 0 && a.value !== 1)) {
+        throw new CommandError("Ungültiger Wert");
+      }
+      if (seen.has(`${a.device}/${a.fn}`)) throw new CommandError("Funktion doppelt in der Szene");
+      seen.add(`${a.device}/${a.fn}`);
+    }
+    const clean: Scene = { id: scene.id, name, actions: scene.actions.map(({ device, fn, value }) => ({ device, fn, value })), ...(scene.owner ? { owner: scene.owner } : {}) };
+    const i = this.scenes.findIndex((s) => s.id === scene.id);
+    if (i >= 0) this.scenes[i] = clean; else this.scenes.push(clean);
+    this.emit({ type: "scenes" });
+  }
+
+  deleteScene(id: string): void {
+    const i = this.scenes.findIndex((s) => s.id === id);
+    if (i < 0) throw new CommandError("Unbekannte Szene");
+    this.scenes.splice(i, 1);
+    this.emit({ type: "scenes" });
+  }
 
   /** Starts enabled devices. Sends no commands: a restart never replays scenes (ADR-004). */
   async start(): Promise<void> {
