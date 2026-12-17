@@ -1,6 +1,6 @@
 # Theaterwerkstatt: Licht und Ton im Browser
 
-**Status:** Planung und Hardwaretests. Noch keine produktive Installation.
+**Status:** Lokaler Prototyp mit simulierten Geräten. Noch keine echten Geräte, keine Anmeldung, keine produktive Installation.
 
 ## Ziel
 
@@ -36,6 +36,27 @@ Eine lokale, touchfreundliche Weboberfläche für Licht und Ton. Im Alltag reich
 **Entscheidung:** MQTT ist standardmäßig aus und keine Voraussetzung für die lokale Bedienung. Bei Aktivierung veröffentlicht der Server nur ausdrücklich freigegebene Zustände und stellt nur ausdrücklich freigegebene Aktionen bereit. MQTT erhält eigene Zugangsdaten mit eingeschränkten Topic-Rechten; Befehle, Status und Verfügbarkeit bleiben getrennt. Kein Retain-Flag für Befehle; gespeicherte (retained) Befehle werden nicht ausgeführt.
 
 **Konsequenz:** BSTTools kann die freigegebenen Funktionen als Entitäten abbilden und seine Benutzerrechte selbst verwalten. Die Theaterwerkstatt prüft trotzdem, ob der jeweilige MQTT-Befehl für die Verbindung freigegeben ist. MQTT spricht mit dem Kern, nicht direkt mit Soundcraft oder dem Art-Net-Node. Die konkrete Entitätszuordnung und das Topic-Schema bleiben offen.
+
+### ADR-006 · Server in TypeScript (Node), Oberfläche in React
+**Entscheidung:** Server und Oberfläche sind TypeScript. Der Server läuft auf Node und kapselt später [fmalcher/soundcraft-ui](https://github.com/fmalcher/soundcraft-ui) direkt hinter dem Plugin-Vertrag. Ein Go-Server wurde erwogen und verworfen, weil die Soundcraft-Bibliothek TypeScript ist und das Protokoll sonst neu gebaut und je Firmware geprüft werden müsste.
+
+**Konsequenz:** Eine Sprache für Server und UI. Abhängigkeiten des Servers: nur `ws` (WebSocket). Die Oberfläche nutzt React, React Aria Components und eigene CSS-Tokens (siehe [docs/ui-design.md](docs/ui-design.md)).
+
+## Starten und testen
+
+Voraussetzung: Node 22.
+
+```sh
+npm install
+npm start        # baut die Oberfläche und startet den Server auf http://127.0.0.1:8080
+npm test         # Servertests (vitest)
+npm run typecheck
+npm run dev      # Entwicklung: Server (8080) und Vite (5173) mit Proxy
+```
+
+Der Server lauscht standardmäßig nur auf `127.0.0.1` (`HOST`, `PORT`, `DATA_DIR` per Umgebungsvariable). Solange es keine Anmeldung gibt, nicht im Netz freigeben. Beim ersten Start legt er `data/profiles.json` und `data/scenes.json` mit simulierten Geräten an. Die Leiste „Simulation“ unten schaltet Geräte ausfallen (`SIM_CONTROLS=0` blendet sie aus).
+
+**Stand des Prototyps:** Plugin-Registry, gespeicherte Geräteprofile, zwei simulierte Plugins (Mischpult mit Fader und Stumm je Kanal, Dimmer ohne Rückmeldung), Szene „Sprechveranstaltung“, Live-Abgleich in mehreren Browsern, Teilausfall-Anzeige. Nur simuliert geprüft, keine Hardware. **Noch nicht vorhanden:** Accounts und Rechte (der Test, dass ein reiner Szenen-Account keine Live-Regler setzen kann, folgt mit dem Account-System), Szenenbearbeitung, echte Plugins.
 
 ## Erster Meilenstein
 
