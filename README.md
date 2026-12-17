@@ -40,7 +40,7 @@ Eine lokale, touchfreundliche Weboberfläche für Licht und Ton. Im Alltag reich
 ### ADR-006 · Server in TypeScript (Node), Oberfläche in React
 **Entscheidung:** Server und Oberfläche sind TypeScript. Der Server läuft auf Node und kapselt später [fmalcher/soundcraft-ui](https://github.com/fmalcher/soundcraft-ui) direkt hinter dem Plugin-Vertrag. Ein Go-Server wurde erwogen und verworfen, weil die Soundcraft-Bibliothek TypeScript ist und das Protokoll sonst neu gebaut und je Firmware geprüft werden müsste.
 
-**Konsequenz:** Eine Sprache für Server und UI. Abhängigkeiten des Servers: nur `ws` (WebSocket). Die Oberfläche nutzt React, React Aria Components und eigene CSS-Tokens (siehe [docs/ui-design.md](docs/ui-design.md)).
+**Konsequenz:** Eine Sprache für Server und UI. Abhängigkeiten des Servers: `ws` (WebSocket) und `soundcraft-ui-connection` (MIT, die npm-Veröffentlichung von fmalcher/soundcraft-ui; bringt RxJS selbst mit). Die Oberfläche nutzt React, React Aria Components und eigene CSS-Tokens (siehe [docs/ui-design.md](docs/ui-design.md)).
 
 ## Starten und testen
 
@@ -56,7 +56,21 @@ npm run dev      # Entwicklung: Server (8080) und Vite (5173) mit Proxy
 
 Der Server lauscht standardmäßig nur auf `127.0.0.1` (`HOST`, `PORT`, `DATA_DIR` per Umgebungsvariable). Solange es keine Anmeldung gibt, nicht im Netz freigeben. Beim ersten Start legt er `data/profiles.json` und `data/scenes.json` mit simulierten Geräten an. Die Leiste „Simulation“ unten schaltet Geräte ausfallen (`SIM_CONTROLS=0` blendet sie aus).
 
-**Stand des Prototyps:** Plugin-Registry, gespeicherte Geräteprofile, zwei simulierte Plugins (Mischpult mit Fader und Stumm je Kanal, Dimmer ohne Rückmeldung), Szene „Sprechveranstaltung“, Live-Abgleich in mehreren Browsern, Teilausfall-Anzeige. Nur simuliert geprüft, keine Hardware. **Noch nicht vorhanden:** Accounts und Rechte (der Test, dass ein reiner Szenen-Account keine Live-Regler setzen kann, folgt mit dem Account-System), Szenenbearbeitung, echte Plugins.
+**Stand des Prototyps:** Plugin-Registry, gespeicherte Geräteprofile, zwei simulierte Plugins (Mischpult mit Fader und Stumm je Kanal, Dimmer ohne Rückmeldung), Szene „Sprechveranstaltung“, Live-Abgleich in mehreren Browsern, Teilausfall-Anzeige. Nur simuliert geprüft, keine Hardware. **Noch nicht vorhanden:** Accounts und Rechte (der Test, dass ein reiner Szenen-Account keine Live-Regler setzen kann, folgt mit dem Account-System), Szenenbearbeitung, Art-Net-Plugin; das Soundcraft-Plugin ist umgesetzt, aber noch nicht an Hardware geprüft.
+
+### Echtes Soundcraft-Mischpult (Plugin `soundcraft-ui`)
+
+Das Plugin steuert Ui12, Ui16 und Ui24R und liegt hinter dem Plugin-Vertrag (`server/src/plugin-soundcraft.ts`; die Bibliothek ist nur in `soundcraft-port.ts` angebunden). Wechsel von Simulation zu Hardware geschieht allein im Geräteprofil in `data/profiles.json`, die Oberfläche bleibt gleich. Die Adresse steht im Profil, nicht im Code:
+
+```json
+{ "id": "mixer-1", "name": "Mischpult", "plugin": "soundcraft-ui", "enabled": true,
+  "config": { "host": "<Hostname oder IPv4 des Mischpults>",
+              "channels": [{ "id": "ch1", "name": "Rednerpult", "type": "input", "number": 1 }] } }
+```
+
+Kanaltypen: `input`, `line`, `player`, `aux`, `fx`, `sub`, `vca`. Je Kanal gibt es Fader (0..1) und Stumm. Das Pult meldet Änderungen zurück; die Oberfläche zeigt nur, was das Pult meldet. Ist das Pult nicht erreichbar, startet der Server trotzdem, das Gerät steht auf „offline“, und Szenen führen den erreichbaren Teil aus. Beim Start werden keine Befehle gesendet.
+
+**Prüfstand:** Getestet nur gegen ein simuliertes Mischpult (`plugin-soundcraft.test.ts`: Profil-Adresse, Rückmeldung, Ausfall, Reconnect, Szenen-Teilausfall, Konfigurationsprüfung). **Nicht gegen echte Hardware geprüft.** In der Test-VM zu prüfen: Verbindungsaufbau und automatischer Reconnect, ob Fader-/Stumm-Änderungen vom Pult zurückgemeldet werden (auch die eigenen), Fader-Skalierung 0..1 gegenüber dem Pult, Kanalnummern je Modell (Ui12/Ui16 haben weniger Eingänge als Ui24R; das Plugin prüft nur die Obergrenze der Ui24R), Verhalten bei Pult-Neustart und bei mehreren gleichzeitigen Clients (die Ui-Pulte erlauben nur eine begrenzte Zahl).
 
 ## Erster Meilenstein
 
