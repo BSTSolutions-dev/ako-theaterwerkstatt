@@ -12,7 +12,7 @@ describe("scene-only account (ADR-003)", () => {
     const { port, hub } = await setup({ lehrer: ["scene.run"] });
     const c = new Client(port, await login(port, "lehrer"));
     const snap = await c.ready();
-    expect(snap.me).toEqual({ username: "lehrer", rights: ["scene.run"] });
+    expect(snap.me).toEqual({ username: "lehrer", rights: ["scene.run"], interfaces: ["*"] });
 
     // direct commands, bypassing any UI
     c.send({ type: "set", device: "mixer-1", fn: "ch1.fader", value: 1 });

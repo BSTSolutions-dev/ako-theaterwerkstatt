@@ -12,5 +12,8 @@ export interface PartResult { device: string; fn: string; ok: boolean; error?: s
 export interface SceneResult { sceneId: string; status: "applied" | "partial" | "failed"; parts: PartResult[]; at: number }
 
 export type Right = "live" | "scene.run" | "scene.edit" | "config";
-export interface Me { username: string; rights: Right[] }
-export interface Listed { id: string; username: string; rights: Right[]; disabled: boolean }
+export interface Me { username: string; rights: Right[]; interfaces: string[] }
+export interface Listed { id: string; username: string; rights: Right[]; interfaces: string[]; disabled: boolean }
+
+/** Display only: the server decides. "*" means every device. */
+export const canUse = (me: Me, device: string) => me.interfaces.includes("*") || me.interfaces.includes(device);

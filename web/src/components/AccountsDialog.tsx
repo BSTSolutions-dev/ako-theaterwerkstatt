@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Checkbox, Dialog, DialogTrigger, Input, Label, Modal, ModalOverlay, TextField } from "react-aria-components";
-import type { Listed, Right } from "../types";
+import type { Device, Listed, Right } from "../types";
 import { ControlButton } from "./ControlButton";
 import { StatusIndicator } from "./StatusIndicator";
 
@@ -21,13 +21,13 @@ async function api(method: string, path: string, body?: unknown): Promise<{ ok: 
 }
 
 /** Display and convenience only: the server checks the config right and the admin password on every change. */
-export function AccountsDialog({ isOpen, myName, onClose }: { isOpen: boolean; myName: string; onClose: () => void }) {
+export function AccountsDialog({ isOpen, myName, devices, onClose }: { isOpen: boolean; myName: string; devices: Device[]; onClose: () => void }) {
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={(o) => !o && onClose()}>
       <ModalOverlay isDismissable className="overlay">
         <Modal className="modal">
           <Dialog className="dialog" aria-label="Konten">
-            <Body myName={myName} onClose={onClose} />
+            <Body myName={myName} devices={devices} onClose={onClose} />
           </Dialog>
         </Modal>
       </ModalOverlay>
@@ -35,7 +35,7 @@ export function AccountsDialog({ isOpen, myName, onClose }: { isOpen: boolean; m
   );
 }
 
-function Body({ myName, onClose }: { myName: string; onClose: () => void }) {
+function Body({ myName, devices, onClose }: { myName: string; devices: Device[]; onClose: () => void }) {
   const [list, setList] = useState<Listed[] | null>(null);
   const [editing, setEditing] = useState<Listed | "new" | null>(null);
   const [error, setError] = useState("");
@@ -51,6 +51,7 @@ function Body({ myName, onClose }: { myName: string; onClose: () => void }) {
       <AccountForm
         account={editing === "new" ? null : editing}
         isSelf={editing !== "new" && editing.username === myName}
+        devices={devices}
         onBack={() => setEditing(null)}
         onDone={async () => { setEditing(null); await load(); }}
       />
@@ -66,6 +67,7 @@ function Body({ myName, onClose }: { myName: string; onClose: () => void }) {
             <span className="scene-list-name">
               {a.username} {a.disabled && <span className="tag">Gesperrt</span>}
               <span className="rights-line">{a.rights.length ? RIGHTS.filter((r) => a.rights.includes(r.id)).map((r) => r.label).join(", ") : "Keine Rechte"}</span>
+              <span className="rights-line">Geräte: {a.interfaces.includes("*") ? "alle" : a.interfaces.length ? a.interfaces.map((id) => devices.find((d) => d.id === id)?.name ?? id).join(", ") : "keine"}</span>
             </span>
             <ControlButton onPress={() => setEditing(a)}>Bearbeiten</ControlButton>
           </li>
@@ -80,10 +82,11 @@ function Body({ myName, onClose }: { myName: string; onClose: () => void }) {
   );
 }
 
-function AccountForm({ account, isSelf, onBack, onDone }: { account: Listed | null; isSelf: boolean; onBack: () => void; onDone: () => void }) {
+function AccountForm({ account, isSelf, devices, onBack, onDone }: { account: Listed | null; isSelf: boolean; devices: Device[]; onBack: () => void; onDone: () => void }) {
   const [username, setUsername] = useState(account?.username ?? "");
   const [password, setPassword] = useState("");
   const [rights, setRights] = useState<Right[]>(account?.rights ?? ["scene.run"]);
+  const [interfaces, setInterfaces] = useState<string[]>(account?.interfaces ?? []);
   const [disabled, setDisabled] = useState(account?.disabled ?? false);
   const [adminPassword, setAdminPassword] = useState("");
   const [error, setError] = useState("");
@@ -94,8 +97,8 @@ function AccountForm({ account, isSelf, onBack, onDone }: { account: Listed | nu
     setBusy(true);
     setError("");
     const r = account
-      ? await api("PATCH", `/api/accounts/${account.id}`, { rights, disabled, adminPassword, ...(password ? { password } : {}) })
-      : await api("POST", "/api/accounts", { username, password, rights, adminPassword });
+      ? await api("PATCH", `/api/accounts/${account.id}`, { rights, interfaces, disabled, adminPassword, ...(password ? { password } : {}) })
+      : await api("POST", "/api/accounts", { username, password, rights, interfaces, adminPassword });
     setBusy(false);
     setAdminPassword("");
     if (r.ok) onDone(); else setError(r.data.error ?? "Speichern fehlgeschlagen");
@@ -120,6 +123,18 @@ function AccountForm({ account, isSelf, onBack, onDone }: { account: Listed | nu
           <Checkbox key={r.id} isSelected={rights.includes(r.id)} isDisabled={isSelf && r.id === "config"} className="check"
             onChange={(on) => setRights(on ? [...rights, r.id] : rights.filter((x) => x !== r.id))}>
             <span className="box" aria-hidden="true">{rights.includes(r.id) ? "✓" : ""}</span>{r.label}
+          </Checkbox>
+        ))}
+      </fieldset>
+      <fieldset className="rights">
+        <legend>Geräte, die dieses Konto benutzen darf</legend>
+        <Checkbox isSelected={interfaces.includes("*")} onChange={(on) => setInterfaces(on ? ["*"] : [])} className="check">
+          <span className="box" aria-hidden="true">{interfaces.includes("*") ? "✓" : ""}</span>Alle Geräte
+        </Checkbox>
+        {devices.map((d) => (
+          <Checkbox key={d.id} isSelected={interfaces.includes("*") || interfaces.includes(d.id)} isDisabled={interfaces.includes("*")} className="check"
+            onChange={(on) => setInterfaces(on ? [...interfaces, d.id] : interfaces.filter((x) => x !== d.id))}>
+            <span className="box" aria-hidden="true">{interfaces.includes("*") || interfaces.includes(d.id) ? "✓" : ""}</span>{d.name}
           </Checkbox>
         ))}
       </fieldset>

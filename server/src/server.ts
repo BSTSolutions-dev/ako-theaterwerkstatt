@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { RIGHTS, toListed, toMe, type Account, type AccountStore, type Right } from "./accounts.js";
+import { ALL_INTERFACES, RIGHTS, canUse, toListed, toMe, type Account, type AccountStore, type Right } from "./accounts.js";
 import { CommandError, type Hub } from "./hub.js";
 import type { Scene } from "./profiles.js";
 import { randomBytes } from "node:crypto";
@@ -167,16 +167,20 @@ export function createApp(opts: Options): Server {
     if (!(await accounts.verify(admin.username, b.adminPassword))) return json(res, 403, { error: "Passwort falsch" });
     throttle.ok(key);
 
+    const known = new Set([ALL_INTERFACES, ...hub.deviceIds()]);
+    const interfacesKnown = (l: unknown): l is string[] => Array.isArray(l) && l.every((x) => typeof x === "string" && known.has(x));
     const rightsOk = (r: unknown): r is Right[] => Array.isArray(r) && r.every((x) => RIGHTS.includes(x));
     try {
       if (path === "/api/accounts" && req.method === "POST") {
         if (typeof b.username !== "string" || typeof b.password !== "string" || !rightsOk(b.rights)) throw new Error("Ungültige Anfrage");
-        return json(res, 201, toListed(await accounts.create(b.username, b.password, b.rights)));
+        if (b.interfaces !== undefined && !interfacesKnown(b.interfaces)) throw new Error("Unbekanntes Gerät in der Geräteliste");
+        return json(res, 201, toListed(await accounts.create(b.username, b.password, b.rights, b.interfaces ?? [])));
       }
       const target = accounts.byId(path.slice("/api/accounts/".length));
       if (req.method === "PATCH" && target) {
         if (b.rights !== undefined && !rightsOk(b.rights)) throw new Error("Ungültige Anfrage");
         if (b.disabled !== undefined && typeof b.disabled !== "boolean") throw new Error("Ungültige Anfrage");
+        if (b.interfaces !== undefined && !interfacesKnown(b.interfaces)) throw new Error("Unbekanntes Gerät in der Geräteliste");
         if (b.password !== undefined && typeof b.password !== "string") throw new Error("Ungültige Anfrage");
         const rights: Right[] = b.rights ?? target.rights;
         const disabled: boolean = b.disabled ?? target.disabled;
@@ -188,6 +192,7 @@ export function createApp(opts: Options): Server {
         if (target.id === admin.id && (disabled || !rights.includes("config"))) throw new Error("Das eigene Konto kann nicht gesperrt oder herabgestuft werden");
         if (b.password !== undefined) await accounts.setPassword(target.id, b.password);
         accounts.setRights(target.id, rights);
+        if (b.interfaces !== undefined) accounts.setInterfaces(target.id, b.interfaces);
         accounts.setDisabled(target.id, disabled);
         if (b.password !== undefined || disabled) sessions.destroyAccount(target.id);
         return json(res, 200, toListed(target));
@@ -245,11 +250,14 @@ export function createApp(opts: Options): Server {
         return send({ type: "error", message: "Keine Berechtigung", device: m.type === "set" ? m.device : undefined, fn: m.type === "set" ? m.fn : undefined });
       }
       try {
-        if (m.type === "set") await hub.set(m.device, m.fn, m.value);
-        else if (m.type === "scene") {
+        if (m.type === "set") {
+          if (!canUse(a, m.device, m.fn)) throw new CommandError("Keine Berechtigung");
+          await hub.set(m.device, m.fn, m.value);
+        } else if (m.type === "scene") {
           const sc = hub.allScenes().find((x) => x.id === m.scene);
           if (!sc || !visibleTo(sc, a)) throw new CommandError("Unbekannte Szene");
-          await hub.applyScene(m.scene);
+          // A scene only reaches the devices this account may use; the rest is reported as refused.
+          await hub.applyScene(m.scene, (device) => canUse(a, device));
         } else {
           // Saving changes stored behaviour: ask for the password again, with the same lockout as the login.
           const key = `${a.username.toLowerCase()}|${remote}`;
@@ -278,10 +286,14 @@ export function createApp(opts: Options): Server {
   function editable(a: Account, sc: Scene): boolean {
     if (!visibleTo(sc, a)) throw new CommandError("Unbekannte Szene");
     if (!sc.owner && !a.rights.includes("config")) throw new CommandError("Keine Berechtigung");
+    // Changing or deleting a scene that reaches devices this account may not use would let it act on them.
+    if (!sc.actions.every((x) => canUse(a, x.device, x.fn))) throw new CommandError("Keine Berechtigung");
     return true;
   }
 
   function saveScene(a: Account, d: SceneDraft) {
+    // A scene may only contain actions on devices the author may use (otherwise it is live control by detour).
+    if (!d.actions.every((x) => canUse(a, x.device, x.fn))) throw new CommandError("Keine Berechtigung für eines der Geräte");
     const existing = d.id ? hub.allScenes().find((x) => x.id === d.id) : undefined;
     if (d.id && !existing) throw new CommandError("Unbekannte Szene");
     if (existing) {

@@ -167,11 +167,20 @@ export class Hub {
   }
 
   /** Runs every reachable part of a scene and reports the rest as failed. */
-  async applyScene(sceneId: string): Promise<SceneResult> {
+  deviceIds(): string[] {
+    return [...this.devices.keys()];
+  }
+
+  /** allow limits which devices a scene may touch for the caller; other parts are reported as refused. */
+  async applyScene(sceneId: string, allow: (device: string) => boolean = () => true): Promise<SceneResult> {
     const scene = this.scenes.find((s) => s.id === sceneId);
     if (!scene) throw new CommandError("Unbekannte Szene");
     const parts: PartResult[] = [];
     for (const a of scene.actions) {
+      if (!allow(a.device)) {
+        parts.push({ device: a.device, fn: a.fn, ok: false, error: "Keine Berechtigung" });
+        continue;
+      }
       try {
         await this.set(a.device, a.fn, a.value);
         parts.push({ device: a.device, fn: a.fn, ok: true });
