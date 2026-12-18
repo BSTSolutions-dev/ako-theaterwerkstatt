@@ -7,6 +7,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "test": "vitest run",
+    "artnet:check": "tsx scripts/artnet-check.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": { "ws": "^8.18.0" },
