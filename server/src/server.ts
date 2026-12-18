@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { ALL_INTERFACES, RIGHTS, canUse, toListed, toMe, type Account, type AccountStore, type Right } from "./accounts.js";
+import { ActivityLog } from "./activity.js";
 import { CommandError, type Hub } from "./hub.js";
 import type { Scene } from "./profiles.js";
 import { randomBytes } from "node:crypto";
@@ -13,6 +14,8 @@ interface Options {
   hub: Hub;
   accounts: AccountStore;
   sessions?: Sessions;
+  /** Recent user actions. A throwaway in-memory log is used if none is given. */
+  activity?: ActivityLog;
   /** Built web UI. Skipped if the folder does not exist. */
   staticDir?: string;
   /** Enables POST /api/sim/:id for simulated outages (needs the config right). */
@@ -83,6 +86,8 @@ export function createApp(opts: Options): Server {
   const { hub, accounts } = opts;
   const sessions = opts.sessions ?? new Sessions();
   const throttle = new LoginThrottle();
+  const activity = opts.activity ?? new ActivityLog();
+  const pct = (v: number) => `${Math.round(v * 100)} %`;
   const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) =>
     res.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(body));
 
@@ -121,15 +126,34 @@ export function createApp(opts: Options): Server {
       } catch { /* fall through to 400 */ }
       if (!username || !password) return json(res, 400, { error: "Benutzername und Passwort angeben" });
       const key = `${username.toLowerCase()}|${req.socket.remoteAddress}`;
-      if (!throttle.take(key)) return json(res, 429, { error: "Zu viele Versuche, bitte eine Minute warten" });
+      // The typed name is only logged if it belongs to a real account: people mistype passwords into this field.
+      const known = accounts.byName(username)?.username ?? "(unbekannt)";
+      if (!throttle.take(key)) {
+        activity.add(known, "login-failed", "Anmeldung gesperrt (zu viele Versuche)");
+        return json(res, 429, { error: "Zu viele Versuche, bitte eine Minute warten" });
+      }
       const a = await accounts.verify(username, password);
-      if (!a) return json(res, 401, { error: "Benutzername oder Passwort falsch" });
+      if (!a) {
+        activity.add(known, "login-failed", "Anmeldung fehlgeschlagen");
+        return json(res, 401, { error: "Benutzername oder Passwort falsch" });
+      }
       throttle.ok(key);
+      activity.add(a.username, "login", "Angemeldet");
       return json(res, 200, toMe(a), { "set-cookie": setCookie(sessions.create(a.id)) });
     }
     if (path === "/api/logout" && req.method === "POST") {
+      const who = accountOf(req);
+      if (who) activity.add(who.username, "logout", "Abgemeldet");
       sessions.destroy(cookieFrom(req.headers.cookie));
       return json(res, 200, {}, { "set-cookie": clearCookie });
+    }
+    if (path === "/api/activity" && req.method === "GET") {
+      const a = accountOf(req);
+      if (!a) return json(res, 401, { error: "Nicht angemeldet" });
+      if (!a.rights.includes("config")) return json(res, 403, { error: "Keine Berechtigung" });
+      const q = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const limit = Number(q.get("limit") ?? 100);
+      return json(res, 200, { users: activity.users(), entries: activity.list(q.get("user") ?? undefined, Number.isFinite(limit) ? limit : 100) });
     }
     if (path === "/api/accounts" || path.startsWith("/api/accounts/")) return await accountsApi(req, res, path);
     if (path.startsWith("/api/sim/") && req.method === "POST" && opts.simControls) {
@@ -174,7 +198,9 @@ export function createApp(opts: Options): Server {
       if (path === "/api/accounts" && req.method === "POST") {
         if (typeof b.username !== "string" || typeof b.password !== "string" || !rightsOk(b.rights)) throw new Error("Ungültige Anfrage");
         if (b.interfaces !== undefined && !interfacesKnown(b.interfaces)) throw new Error("Unbekanntes Gerät in der Geräteliste");
-        return json(res, 201, toListed(await accounts.create(b.username, b.password, b.rights, b.interfaces ?? [])));
+        const created = await accounts.create(b.username, b.password, b.rights, b.interfaces ?? []);
+        activity.add(admin.username, "account", `Konto „${created.username}“ angelegt`);
+        return json(res, 201, toListed(created));
       }
       const target = accounts.byId(path.slice("/api/accounts/".length));
       if (req.method === "PATCH" && target) {
@@ -195,6 +221,8 @@ export function createApp(opts: Options): Server {
         if (b.interfaces !== undefined) accounts.setInterfaces(target.id, b.interfaces);
         accounts.setDisabled(target.id, disabled);
         if (b.password !== undefined || disabled) sessions.destroyAccount(target.id);
+        const changed = [b.rights !== undefined && "Rechte", b.interfaces !== undefined && "Geräte", b.password !== undefined && "Passwort", b.disabled !== undefined && (disabled ? "gesperrt" : "entsperrt")].filter(Boolean);
+        activity.add(admin.username, "account", `Konto „${target.username}“ geändert (${changed.join(", ") || "nichts"})`);
         return json(res, 200, toListed(target));
       }
     } catch (e) {
@@ -247,28 +275,46 @@ export function createApp(opts: Options): Server {
       const a = accounts.byId(accountId);
       if (!a || a.disabled || sessions.accountId(token) !== accountId) return void ws.close(4401, "Nicht angemeldet");
       if (!a.rights.includes(NEEDS[m.type])) {
+        activity.add(a.username, "denied", `${m.type === "set" ? "Regler" : m.type === "scene" ? "Szene starten" : "Szene ändern"}: keine Berechtigung`);
         return send({ type: "error", message: "Keine Berechtigung", device: m.type === "set" ? m.device : undefined, fn: m.type === "set" ? m.fn : undefined });
       }
       try {
         if (m.type === "set") {
-          if (!canUse(a, m.device, m.fn)) throw new CommandError("Keine Berechtigung");
+          const what = hub.describe(m.device, m.fn);
+          if (!canUse(a, m.device, m.fn)) {
+            activity.add(a.username, "denied", `${what.device}: keine Berechtigung`);
+            throw new CommandError("Keine Berechtigung");
+          }
           await hub.set(m.device, m.fn, m.value);
+          activity.add(a.username, "set", `${what.device}, ${what.fn}: ${pct(m.value)}`, `${m.device}/${m.fn}`);
         } else if (m.type === "scene") {
           const sc = hub.allScenes().find((x) => x.id === m.scene);
           if (!sc || !visibleTo(sc, a)) throw new CommandError("Unbekannte Szene");
           // A scene only reaches the devices this account may use; the rest is reported as refused.
-          await hub.applyScene(m.scene, (device) => canUse(a, device));
+          const result = await hub.applyScene(m.scene, (device) => canUse(a, device));
+          const label = { applied: "angewendet", partial: "teilweise angewendet", failed: "nicht angewendet" }[result.status];
+          activity.add(a.username, "scene", `Szene „${sc.name}“ ${label}`);
         } else {
           // Saving changes stored behaviour: ask for the password again, with the same lockout as the login.
           const key = `${a.username.toLowerCase()}|${remote}`;
           if (!throttle.take(key)) throw new CommandError("Zu viele Versuche, bitte eine Minute warten");
-          if (!(await accounts.verify(a.username, m.password))) throw new CommandError("Passwort falsch");
+          if (!(await accounts.verify(a.username, m.password))) {
+            activity.add(a.username, "denied", "Szene ändern: Passwort falsch");
+            throw new CommandError("Passwort falsch");
+          }
           throttle.ok(key);
           // The password check takes time: rights or the session may have changed meanwhile, so check again.
           const now = accounts.byId(accountId);
           if (!now || now.disabled || sessions.accountId(token) !== accountId) return void ws.close(4401, "Nicht angemeldet");
           if (!now.rights.includes(NEEDS[m.type])) throw new CommandError("Keine Berechtigung");
-          if (m.type === "scene.save") saveScene(now, m.scene); else deleteScene(now, m.scene);
+          if (m.type === "scene.save") {
+            saveScene(now, m.scene);
+            activity.add(now.username, "scene-edit", `Szene „${m.scene.name.trim()}“ gespeichert`);
+          } else {
+            const name = hub.allScenes().find((x) => x.id === m.scene)?.name ?? "?";
+            deleteScene(now, m.scene);
+            activity.add(now.username, "scene-edit", `Szene „${name}“ gelöscht`);
+          }
           send({ type: "sceneSaved" });
         }
       } catch (err) {

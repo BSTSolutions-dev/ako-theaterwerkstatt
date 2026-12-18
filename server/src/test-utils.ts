@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
 import { AccountStore, type Right } from "./accounts.js";
+import { ActivityLog } from "./activity.js";
 import { Hub } from "./hub.js";
 import { simDimmerPlugin, simMixerPlugin } from "./plugins-sim.js";
 import { DEFAULT_PROFILES, DEFAULT_SCENES } from "./profiles.js";
@@ -22,11 +23,12 @@ export async function setup(users: Record<string, Right[]> = { admin: ["live", "
   await hub.start();
   const accounts = new AccountStore();
   for (const [name, rights] of Object.entries(users)) await accounts.create(name, PASSWORD, rights, interfaces[name] ?? ["*"]); // all devices unless a test narrows it
-  const app = createApp({ hub, accounts, simControls: true });
+  const activity = new ActivityLog();
+  const app = createApp({ hub, accounts, activity, simControls: true });
   await new Promise<void>((res) => app.listen(0, "127.0.0.1", res));
   cleanup.push(() => hub.stop(), () => new Promise<void>((res) => app.close(() => res())));
   const port = (app.address() as AddressInfo).port;
-  return { hub, accounts, port, base: `http://127.0.0.1:${port}` };
+  return { hub, accounts, activity, port, base: `http://127.0.0.1:${port}` };
 }
 
 /** Logs in over HTTP and returns the session cookie. */
