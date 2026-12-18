@@ -54,7 +54,7 @@ npm run typecheck
 npm run dev      # Entwicklung: Server (8080) und Vite (5173) mit Proxy
 ```
 
-**Konten:** Beim ersten Start legt der Server das Konto `admin` mit einem zufälligen Passwort an und gibt es einmal in der Konsole aus. Weitere Konten legt ein Admin an, es gibt keine Selbstregistrierung:
+**Konten:** Beim ersten Start legt der Server das Konto `admin` mit einem zufälligen Passwort an und gibt es einmal in der Konsole aus. Weitere Konten legt ein Admin an (Dialog „Konten“ in der Oberfläche für Konten mit `config`, oder per Konsole), es gibt keine Selbstregistrierung. Jede Änderung in der Oberfläche verlangt das Passwort des Admins erneut. Ein Admin kann sich nicht selbst sperren oder herabstufen, und das letzte aktive Admin-Konto bleibt erhalten. Passwort-Reset oder Sperre beenden alle Sitzungen des Kontos, auch offene Verbindungen:
 
 ```sh
 TW_PASSWORD='mindestens 8 Zeichen' npm run account -w server -- add lehrer scene.run
@@ -65,7 +65,7 @@ Rechte: `live` (Fader, Stumm, Dimmer), `scene.run` (gespeicherte Szenen starten)
 
 Der Server lauscht standardmäßig nur auf `127.0.0.1` (`HOST`, `PORT`, `DATA_DIR` per Umgebungsvariable). Ohne HTTPS nicht ins offene Netz stellen. Beim ersten Start legt er `data/profiles.json` und `data/scenes.json` mit simulierten Geräten an. Die Leiste „Simulation“ unten schaltet Geräte ausfallen (`SIM_CONTROLS=0` blendet sie aus).
 
-**Stand des Prototyps:** Plugin-Registry, gespeicherte Geräteprofile, zwei simulierte Plugins (Mischpult mit Fader und Stumm je Kanal, Dimmer ohne Rückmeldung), Szene „Sprechveranstaltung“, Live-Abgleich in mehreren Browsern, Teilausfall-Anzeige. Nur simuliert geprüft, keine Hardware. **Noch nicht vorhanden:** Gastzugang, Weitergabe von Szenen an andere Konten, Konten-Verwaltung in der Oberfläche, echte Plugins.
+**Stand des Prototyps:** Plugin-Registry, gespeicherte Geräteprofile, zwei simulierte Plugins (Mischpult mit Fader und Stumm je Kanal, Dimmer ohne Rückmeldung), Szene „Sprechveranstaltung“, Live-Abgleich in mehreren Browsern, Teilausfall-Anzeige. Nur simuliert geprüft, keine Hardware. **Noch nicht vorhanden:** Gastzugang, Weitergabe von Szenen an andere Konten, echte Plugins.
 
 ## Erster Meilenstein
 
