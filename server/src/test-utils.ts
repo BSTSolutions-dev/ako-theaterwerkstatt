@@ -14,14 +14,14 @@ export async function runCleanup() {
 
 export const PASSWORD = "correct horse battery";
 
-export async function setup(users: Record<string, Right[]> = { admin: ["live", "scene.run", "scene.edit", "config"] }) {
+export async function setup(users: Record<string, Right[]> = { admin: ["live", "scene.run", "scene.edit", "config"] }, interfaces: Record<string, string[]> = {}) {
   const r = new PluginRegistry();
   r.register(simMixerPlugin);
   r.register(simDimmerPlugin);
   const hub = new Hub(r, DEFAULT_PROFILES, DEFAULT_SCENES);
   await hub.start();
   const accounts = new AccountStore();
-  for (const [name, rights] of Object.entries(users)) await accounts.create(name, PASSWORD, rights);
+  for (const [name, rights] of Object.entries(users)) await accounts.create(name, PASSWORD, rights, interfaces[name] ?? ["*"]); // all devices unless a test narrows it
   const app = createApp({ hub, accounts, simControls: true });
   await new Promise<void>((res) => app.listen(0, "127.0.0.1", res));
   cleanup.push(() => hub.stop(), () => new Promise<void>((res) => app.close(() => res())));

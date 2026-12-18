@@ -9,19 +9,40 @@ const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) =>
 export const RIGHTS = ["live", "scene.run", "scene.edit", "config"] as const;
 export type Right = (typeof RIGHTS)[number];
 
+/** "*" in Account.interfaces means every device, including ones added later. */
+export const ALL_INTERFACES = "*";
+
 export interface Account {
   id: string;
   username: string;
   /** scrypt$salt$hash, base64. Never the password. */
   passwordHash: string;
   rights: Right[];
+  /**
+   * Which devices (interfaces such as the mixer or a DMX node) the account may use at all.
+   * This scopes every right: live control, running scenes and saving scenes only reach these devices.
+   */
+  interfaces: string[];
   disabled: boolean;
 }
 
 export interface Me {
   username: string;
   rights: Right[];
+  interfaces: string[];
 }
+
+/**
+ * The single place that decides whether an account may touch a device. Rights say WHAT an account
+ * may do; this says WHERE. The fn argument is unused today and kept so finer rules (per channel)
+ * can be added later without touching the callers.
+ */
+export function canUse(a: Pick<Account, "interfaces">, device: string, _fn?: string): boolean {
+  return a.interfaces.includes(ALL_INTERFACES) || a.interfaces.includes(device);
+}
+
+const interfacesOk = (l: unknown): l is string[] =>
+  Array.isArray(l) && l.every((x) => typeof x === "string" && (x === ALL_INTERFACES || /^[a-z0-9][a-z0-9-]*$/.test(x)));
 
 async function hash(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -45,7 +66,11 @@ export class AccountStore {
 
   /** file undefined keeps everything in memory (tests). */
   constructor(private file?: string) {
-    if (file && existsSync(file)) this.accounts = JSON.parse(readFileSync(file, "utf8"));
+    if (file && existsSync(file)) {
+      this.accounts = JSON.parse(readFileSync(file, "utf8"));
+      // Files written before interfaces existed were unrestricted: keep that instead of locking everyone out.
+      for (const acc of this.accounts) acc.interfaces ??= [ALL_INTERFACES];
+    }
   }
 
   list(): Account[] {
@@ -58,16 +83,18 @@ export class AccountStore {
     return this.accounts.find((a) => a.username.toLowerCase() === username.toLowerCase());
   }
 
-  async create(username: string, password: string, rights: Right[]): Promise<Account> {
+  async create(username: string, password: string, rights: Right[], interfaces: string[] = []): Promise<Account> {
     if (!/^[a-zA-Z0-9._-]{2,32}$/.test(username)) throw new Error("Ungültiger Benutzername");
     if (password.length < 8) throw new Error("Passwort zu kurz (mindestens 8 Zeichen)");
     if (this.byName(username)) throw new Error("Benutzername existiert bereits");
     if (!rights.every((r) => RIGHTS.includes(r))) throw new Error("Unbekanntes Recht");
+    if (!interfacesOk(interfaces)) throw new Error("Ungültige Geräteliste");
     const account: Account = {
       id: randomBytes(8).toString("hex"),
       username,
       passwordHash: await hash(password),
       rights: [...new Set(rights)],
+      interfaces: [...new Set(interfaces)],
       disabled: false,
     };
     this.accounts.push(account);
@@ -80,6 +107,13 @@ export class AccountStore {
     if (!a) throw new Error("Unbekanntes Konto");
     if (!rights.every((r) => RIGHTS.includes(r))) throw new Error("Unbekanntes Recht");
     a.rights = [...new Set(rights)];
+    this.persist();
+  }
+  setInterfaces(id: string, interfaces: string[]): void {
+    const a = this.byId(id);
+    if (!a) throw new Error("Unbekanntes Konto");
+    if (!interfacesOk(interfaces)) throw new Error("Ungültige Geräteliste");
+    a.interfaces = [...new Set(interfaces)];
     this.persist();
   }
   setDisabled(id: string, disabled: boolean): void {
@@ -114,9 +148,9 @@ export class AccountStore {
 
 /** Safe view of an account for the admin list: never the hash. */
 export function toListed(a: Account) {
-  return { id: a.id, username: a.username, rights: a.rights, disabled: a.disabled };
+  return { id: a.id, username: a.username, rights: a.rights, interfaces: a.interfaces, disabled: a.disabled };
 }
 
 export function toMe(a: Account): Me {
-  return { username: a.username, rights: a.rights };
+  return { username: a.username, rights: a.rights, interfaces: a.interfaces };
 }

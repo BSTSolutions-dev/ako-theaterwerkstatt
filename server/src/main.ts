@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
-import { AccountStore } from "./accounts.js";
+import { ALL_INTERFACES, AccountStore } from "./accounts.js";
 import { Hub } from "./hub.js";
 import { simDimmerPlugin, simMixerPlugin } from "./plugins-sim.js";
 import { Store } from "./profiles.js";
@@ -21,7 +21,7 @@ const accounts = new AccountStore(resolve(dataDir, "accounts.json"));
 if (accounts.list().length === 0) {
   // First start: one admin account with a random password, printed once and never stored in clear.
   const password = randomBytes(9).toString("base64url");
-  await accounts.create("admin", password, ["live", "scene.run", "scene.edit", "config"]);
+  await accounts.create("admin", password, ["live", "scene.run", "scene.edit", "config"], [ALL_INTERFACES]);
   console.log(`Erster Start: Konto "admin", Passwort: ${password}\nBitte notieren; weitere Konten: npm run account -w server`);
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Dialog, DialogTrigger, Input, Label, Modal, ModalOverlay, NumberField, TextField } from "react-aria-components";
-import type { Device, Me, Scene, SceneDraft } from "../types";
+import { canUse, type Device, type Me, type Scene, type SceneDraft } from "../types";
 import { ControlButton } from "./ControlButton";
 import { StatusIndicator } from "./StatusIndicator";
 
@@ -40,14 +40,15 @@ export function SceneEditor({ isOpen, ...p }: Props & { isOpen: boolean }) {
 function Body(p: Props) {
   const [editing, setEditing] = useState<{ id?: string; name: string; shared: boolean; rows: Row[]; source?: Scene } | null>(null);
   const canShare = p.me.rights.includes("config");
-  const canEditScene = (s: Scene) => !s.shared || canShare;
+  // The server also refuses scenes that reach devices the account may not use.
+  const canEditScene = (s: Scene) => (!s.shared || canShare) && s.actions.every((a) => canUse(p.me, a.device));
 
   const allRows = useMemo<Row[]>(
-    () => p.devices.flatMap((d) => d.functions.map((f) => ({
+    () => p.devices.filter((d) => canUse(p.me, d.id)).flatMap((d) => d.functions.map((f) => ({
       device: d.id, fn: f.id, kind: f.kind, on: false, value: f.kind === "level" ? 0.5 : 0,
       label: `${d.name}${f.group ? ` · ${f.group}` : ""} · ${f.label}`,
     }))),
-    [p.devices],
+    [p.devices, p.me],
   );
 
   const open = (scene?: Scene, copy = false) => {

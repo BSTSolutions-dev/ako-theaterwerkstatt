@@ -7,7 +7,7 @@ import { Fader } from "./components/Fader";
 import { SceneButton } from "./components/SceneButton";
 import { SceneEditor } from "./components/SceneEditor";
 import { StatusIndicator } from "./components/StatusIndicator";
-import type { Device, Me, Scene } from "./types";
+import { canUse, type Device, type Me, type Scene } from "./types";
 import { useHub, type HubState } from "./useHub";
 
 const DOMAIN_LABEL = { light: "Licht", audio: "Ton" } as const;
@@ -81,14 +81,14 @@ export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void
       </section>
 
       <main className="main">
-        <TabPanel id="light" className="panel"><LightPanel devices={devices.filter((d) => d.domain === "light")} state={state} set={set} canLive={canLive} /></TabPanel>
-        <TabPanel id="audio" className="panel"><AudioPanel devices={devices.filter((d) => d.domain === "audio")} state={state} set={set} canLive={canLive} /></TabPanel>
+        <TabPanel id="light" className="panel"><LightPanel devices={devices.filter((d) => d.domain === "light")} state={state} set={set} canLive={canLive} me={me} /></TabPanel>
+        <TabPanel id="audio" className="panel"><AudioPanel devices={devices.filter((d) => d.domain === "audio")} state={state} set={set} canLive={canLive} me={me} /></TabPanel>
       </main>
 
       <SceneEditor isOpen={editorOpen} me={me} scenes={state.scenes} devices={devices} error={state.error} saved={state.saved}
           onSave={saveScene} onDelete={deleteScene} onClearError={dismissError} onClose={() => setEditorOpen(false)} />
 
-      <AccountsDialog isOpen={accountsOpen} myName={me.username} onClose={() => setAccountsOpen(false)} />
+      <AccountsDialog isOpen={accountsOpen} myName={me.username} devices={devices} onClose={() => setAccountsOpen(false)} />
 
       {state.sim && (
         <footer className="sim-panel" aria-label="Simulation">
@@ -107,9 +107,9 @@ export function App({ me, onLogout, onAuthLost }: { me: Me; onLogout: () => void
   );
 }
 
-type PanelProps = { devices: Device[]; state: HubState; set: (d: string, f: string, v: number) => void; canLive: boolean };
+type PanelProps = { devices: Device[]; state: HubState; set: (d: string, f: string, v: number) => void; canLive: boolean; me: Me };
 
-function LightPanel({ devices, state, set, canLive }: PanelProps) {
+function LightPanel({ devices, state, set, canLive, me }: PanelProps) {
   const zones = devices.flatMap((d) => d.functions.filter((f) => f.kind === "level").map((f) => ({ d, f })));
   if (zones.length === 0) return <p className="empty">Keine Lichtzonen eingerichtet.</p>;
   return (
@@ -117,7 +117,7 @@ function LightPanel({ devices, state, set, canLive }: PanelProps) {
       {zones.map(({ d, f }) => {
         const entry = d.values[f.id];
         const offline = d.status !== "online";
-        const locked = !canLive;
+        const locked = !canLive || !canUse(me, d.id); // display only: the server checks both
         const fail = state.failed[`${d.id}/${f.id}`];
         return (
           <section key={`${d.id}/${f.id}`} className="zone" aria-label={`Zone ${d.name}`}>
@@ -137,7 +137,7 @@ function LightPanel({ devices, state, set, canLive }: PanelProps) {
   );
 }
 
-function AudioPanel({ devices, state, set, canLive }: PanelProps) {
+function AudioPanel({ devices, state, set, canLive, me }: PanelProps) {
   const strips = devices.flatMap((d) => {
     const groups = new Map<string, Device["functions"]>();
     for (const f of d.functions) groups.set(f.group ?? f.label, [...(groups.get(f.group ?? f.label) ?? []), f]);
@@ -150,7 +150,7 @@ function AudioPanel({ devices, state, set, canLive }: PanelProps) {
   return (
     <div className="strips">
       {strips.map(({ d, name, fader, mute }) => (
-        <ChannelStrip key={`${d.id}/${name}`} device={d} name={name} fader={fader} mute={mute} failed={state.failed} set={set} canLive={canLive} />
+        <ChannelStrip key={`${d.id}/${name}`} device={d} name={name} fader={fader} mute={mute} failed={state.failed} set={set} canLive={canLive && canUse(me, d.id)} />
       ))}
     </div>
   );
