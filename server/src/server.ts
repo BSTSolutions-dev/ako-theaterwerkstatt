@@ -208,7 +208,8 @@ export function createApp(opts: Options): Server {
   }
 
   // WebSocket: only logged-in accounts, only from the same origin.
-  const wss = new WebSocketServer({ noServer: true });
+  // 64 KiB is far more than any message needs; the ws default of 100 MiB would let one account exhaust memory.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   http.on("upgrade", (req, socket, head) => {
     const a = new URL(req.url ?? "/", "http://localhost").pathname === "/ws" && sameOrigin(req) ? accountOf(req) : undefined;
     if (!a) {
@@ -233,6 +234,7 @@ export function createApp(opts: Options): Server {
     const first = accounts.byId(accountId)!;
     send({ type: "snapshot", ...hub.snapshot(), scenes: mine(), me: toMe(first), sim: !!opts.simControls && first.rights.includes("config") });
     ws.on("close", off);
+    ws.on("error", () => ws.terminate()); // e.g. oversized message: close this client, never crash the server
     ws.on("message", async (data) => {
       const m = parse(data.toString());
       if (!m) return send({ type: "error", message: "Ungültige Nachricht" });
@@ -254,7 +256,11 @@ export function createApp(opts: Options): Server {
           if (!throttle.take(key)) throw new CommandError("Zu viele Versuche, bitte eine Minute warten");
           if (!(await accounts.verify(a.username, m.password))) throw new CommandError("Passwort falsch");
           throttle.ok(key);
-          if (m.type === "scene.save") saveScene(a, m.scene); else deleteScene(a, m.scene);
+          // The password check takes time: rights or the session may have changed meanwhile, so check again.
+          const now = accounts.byId(accountId);
+          if (!now || now.disabled || sessions.accountId(token) !== accountId) return void ws.close(4401, "Nicht angemeldet");
+          if (!now.rights.includes(NEEDS[m.type])) throw new CommandError("Keine Berechtigung");
+          if (m.type === "scene.save") saveScene(now, m.scene); else deleteScene(now, m.scene);
           send({ type: "sceneSaved" });
         }
       } catch (err) {
