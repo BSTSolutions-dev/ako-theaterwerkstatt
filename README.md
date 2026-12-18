@@ -57,6 +57,8 @@ Verhalten: Ein Wert (0..1 wird zu 0..255) gilt nur als **„gesendet“**, nie a
 
 **Erreichbarkeit:** Standardmäßig (`poll: true`) sendet das Plugin alle `pollIntervalMs` (Standard 3000) ArtPoll an den Node. „Online“ gilt nur, solange ArtPollReply **von der Adresse des konfigurierten Nodes** eintrifft (Timeout: 3 Intervalle). Das zeigt, dass der Node lebt, nicht dass die Scheinwerfer dahinter funktionieren. Ohne Antwort bleibt das Gerät offline, der Kern sendet dann kein DMX und zeigt den Ausfall. Antworten schickt ein Node an UDP-Port 6454, darum lauscht das Plugin dort (`listenPort`); pro Rechner also nur ein Art-Net-Profil mit Polling, oder `poll: false` für Nodes, die nicht antworten (dann heißt „online“ nur: lokaler Socket geht und der Versand wurde nicht abgelehnt). Ein Fixture belegt einen 8-Bit-Kanal; 16 Bit, RGB-Fixtures und die Prüfung, ob der Node unser Universum ausgibt, folgen bei Bedarf. **Nur lokal gegen einen simulierten UDP-Node getestet, noch nicht an echter Hardware.**
 
+Erster Test an echter Hardware: [docs/hardware-test-artnet.md](docs/hardware-test-artnet.md) (Prüfskript `npm run artnet:check -w server`, Sicherheitsgrenzen, Checkliste).
+
 ## Starten und testen
 
 Voraussetzung: Node 22.
