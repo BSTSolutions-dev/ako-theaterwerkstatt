@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { ALL_INTERFACES, AccountStore } from "./accounts.js";
+import { ActivityLog } from "./activity.js";
 import { Hub } from "./hub.js";
 import { simDimmerPlugin, simMixerPlugin } from "./plugins-sim.js";
 import { Store } from "./profiles.js";
@@ -30,11 +31,15 @@ await hub.start();
 hub.subscribe((e) => { if (e.type === "scenes") store.saveScenes(hub.allScenes()); });
 
 const staticDir = resolve(import.meta.dirname, "../../web/dist");
+const activity = new ActivityLog(resolve(dataDir, "activity.json"));
 const app = createApp({
   hub,
   accounts,
+  activity,
   staticDir: existsSync(staticDir) ? staticDir : undefined,
   simControls: process.env.SIM_CONTROLS !== "0", // prototype runs simulated devices only
 });
 app.listen(port, host, () => console.log(`Theaterwerkstatt: http://${host}:${port} (nur Simulation)`));
-process.on("SIGINT", async () => { await hub.stop(); process.exit(0); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, async () => { activity.flush(); await hub.stop(); process.exit(0); });
+}

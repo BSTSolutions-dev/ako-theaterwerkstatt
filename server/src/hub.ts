@@ -167,6 +167,13 @@ export class Hub {
   }
 
   /** Runs every reachable part of a scene and reports the rest as failed. */
+  /** Names for the activity log. Unknown ids come back as given. */
+  describe(device: string, fn?: string): { device: string; fn: string } {
+    const d = this.devices.get(device);
+    const f = d?.instance.functions.find((x) => x.id === fn);
+    return { device: d?.profile.name ?? device, fn: f ? `${f.group ? `${f.group} ` : ""}${f.label}` : (fn ?? "") };
+  }
+
   deviceIds(): string[] {
     return [...this.devices.keys()];
   }

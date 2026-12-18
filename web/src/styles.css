@@ -118,3 +118,12 @@ h1, h2, h3, p { margin: 0; }
 .rights { border: 1px solid var(--line); border-radius: var(--r1); padding: var(--s2) var(--s3); display: flex; flex-direction: column; margin: 0; }
 .rights legend { padding: 0 var(--s1); font-size: 14px; color: var(--text-muted); }
 .rights-line { display: block; font-size: 14px; color: var(--text-muted); }
+
+.modal--wide { width: min(720px, 100%); }
+.hint { color: var(--text-muted); font-size: 14px; }
+.select-field { display: flex; align-items: center; gap: var(--s2); font-size: 14px; color: var(--text-muted); }
+.select-field select { min-height: var(--hit); font: inherit; font-size: 16px; background: var(--bg); color: var(--text); border: 1px solid var(--control-line); border-radius: var(--r1); padding: 0 var(--s3); }
+.log-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 50vh; overflow-y: auto; border-top: 1px solid var(--line); }
+.log-list li { display: grid; grid-template-columns: 9.5em 7em 1fr; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); font-size: 14px; font-variant-numeric: tabular-nums; }
+.log-user { font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .log-list li { grid-template-columns: 1fr 1fr; } .log-detail { grid-column: 1 / -1; } }
